@@ -11,7 +11,7 @@ Draft. Phase 4 is in progress, and this file is filled in as each step lands. Th
 | 2 Food parser and meal entry | In progress. Parser, food data layer, live re-parsing, the food entry screen, the correction sheet, the chips row, saved meals, barcode scanning, the food and recipe editors and the food speed tests are done, reviewed and pushed, and the temporary Data check screen is removed. Step 2 is complete |
 | 3 Goals and daily budget | Done. Reviewed and pushed: the budget math, the Goals screen, Other nutrients, Home's budget card and meters, "left today" on the food screen, and the budget scenario tests |
 | 4 Resistance training | In progress. The exercise library and the workout data layer are done, reviewed and pushed. The workout screens (the tab, the running workout, the set sheet, the rest timer in the app, the finish summary, and the way back from Home) are done, reviewed and pushed. The routine editor, the exercise picker, your own exercises, exercise detail and the weekly volume screen are done, reviewed and pushed. The alert when a rest ends, the workout speed tests and the workout device flow are done and reviewed. Step 4 is complete apart from the checks on your phone |
-| 5 Cardio | In progress. The Compendium MET table, the estimate and the cardio data layer are done, reviewed and pushed. The cardio screen is next |
+| 5 Cardio | In progress. The Compendium MET table, the estimate and the cardio data layer are done, reviewed and pushed. The cardio screen is built and reviewed by reading, on the branch `cardio-screen`; its tests have only been run by CI, not on this computer (see "Cardio screen: where it stands") |
 | 6 Summaries | Not started |
 | 7 Health sync | Not started |
 | 8 About, settings, units | Not started |
@@ -139,6 +139,12 @@ Each is the recommended option from the plan's open questions, or a small call m
 107. **A hand-picked entry is kept on edit.** If you choose an entry with Change, a later edit of only the heart rate or calories keeps it. It is picked again by pace only when you change the duration or distance.
 108. **"Used last time" means the most recent session of that activity by start time**, sessions read from Health Connect or Apple Health included.
 109. **Cardio has no upper limits.** Duration and distance must be above 0 and a heart rate, when given, above 0. A typo of 300 minutes for 30 is accepted. Say if you want limits or a "that looks long" line.
+110. **A new cardio session's time is when you open the screen.** The frames show "Today, 12:00 pm" for a 30 minute run logged at 12:31, which could also be read as "now minus the duration". Change sets another day or time. Say if you want the start worked out from the duration.
+111. **Home's Exercise section lists the day's cardio sessions and finished workouts.** A cardio row opens its session to edit. A finished workout's row cannot be tapped yet, because there is no screen for a finished workout.
+112. **The matched line uses the Compendium's own words**, for example "Running, 6-6.3 mph (10 min/mile)", not the frame's "6 to 6.3 mph", so nothing is reworded.
+113. **Picking a running, walking or cycling row from the "Other..." search** picks that activity and keeps that row as your chosen entry, as if you had picked it with Change.
+114. **Editing a cardio session shows a message with no Undo.** Deleting one has Undo, and so does saving a new one.
+115. **"Log cardio" on the Workouts tab** sits under the routines, beside New routine and Empty workout, and stays there while a workout is running.
 
 ## Open questions from the plan: answered
 
@@ -227,6 +233,15 @@ Two more behaviors to know about:
 
 - **A workout continued days after it started counts the whole span.** Time and calories run from the start to the last logged set, and the database has no place for breaks. Resume is offered only right after Finish, so this takes leaving a workout open for days and then logging another set. Typing your own calorie number, or deleting the workout, fixes it.
 - **A fast second tap near the bottom of the workout list can land on Skip.** When a set is logged the rest bar appears at once, and the list scrolls the next set into view about a third of a second later. In between, the place where a lower row's check was is the bar. Nothing is lost, but that set is not logged and the rest is skipped. Seen by reading the code, not on a phone; it is on the phone list.
+
+## Cardio screen: where it stands
+
+The cardio screen and its fixes are on the branch `cardio-screen`, not on main.
+
+- **Its tests have not been run on this computer.** The computer stopped the first local run for lack of memory, and local runs have been on hold since. The tests run on GitHub instead.
+- **Reviewed by reading, twice.** The reviewer found the numbers right (the bar shows exactly what a save or an edit stores) and approved the fixes.
+- **The Android emulator job** now uses a Pixel 6 sized screen. The default was 320 by 480, smaller than any phone Daybook is meant for, and the workout flow could not see its search results there with the keyboard up.
+- **One change was pushed without ever being run and broke both device jobs** (scrolling added to the workout flow). It was taken back in the next commit.
 
 ## Not finished
 
