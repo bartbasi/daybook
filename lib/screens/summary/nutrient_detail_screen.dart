@@ -99,7 +99,9 @@ class _NutrientDetailScreenState extends State<NutrientDetailScreen>
   /// Opens a logged meal, or the screen again from a [draft], and shows what
   /// happened on this screen, as Home does.
   Future<void> _openFood({int? mealId, FoodDraft? draft}) async {
-    if (_opening) return; // a fast double tap opens one screen
+    // A fast double tap opens one screen. After this screen is gone, the Undo
+    // of "not saved" it handed to the Summary tab has nothing to open from.
+    if (_opening || !mounted) return;
     _opening = true;
     final FoodEntryResult? result;
     try {
@@ -129,26 +131,34 @@ class _NutrientDetailScreenState extends State<NutrientDetailScreen>
     final range = week
         ? S.summaryWeekRange(widget.day, addDays(widget.day, 6), _today)
         : S.dayShort(widget.day, _today);
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(S.nutrientName(widget.id)),
-            Text(range, style: Theme.of(context).textTheme.bodySmall),
-          ],
+    // Going back with a message still showing hands it to the Summary tab, so
+    // the Undo is not lost with this screen.
+    return PopScope<Notice>(
+      canPop: notice == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(notice);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(S.nutrientName(widget.id)),
+              Text(range, style: Theme.of(context).textTheme.bodySmall),
+            ],
+          ),
         ),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(child: ContentWidth(child: _content())),
-            if (notice != null)
-              ConfirmBar(
-                message: notice!.message(),
-                onUndo: notice!.undo == null ? null : undoNotice,
-              ),
-          ],
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(child: ContentWidth(child: _content())),
+              if (notice != null)
+                ConfirmBar(
+                  message: notice!.message(),
+                  onUndo: notice!.undo == null ? null : undoNotice,
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -242,7 +252,9 @@ class _NutrientDetailScreenState extends State<NutrientDetailScreen>
     final theme = Theme.of(context);
     final week = widget.week != null;
     final unit = Nutrients.byId(widget.id)!.unit;
-    final goalText = goal == null ? null : S.goalAmount(goal, unit);
+    final goalText = goal == null
+        ? null
+        : S.goalAmount(widget.id, unit, goal, mean: week);
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       children: [

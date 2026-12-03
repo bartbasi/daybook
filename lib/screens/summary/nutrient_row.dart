@@ -91,6 +91,7 @@ class NutrientRow extends StatelessWidget {
     required this.percent,
     required this.over,
     required this.onTap,
+    this.mean = false,
   });
 
   final int id;
@@ -99,6 +100,9 @@ class NutrientRow extends StatelessWidget {
   final int? percent;
   final bool over;
   final VoidCallback onTap;
+
+  /// [goal] is a week's mean of the days' goals.
+  final bool mean;
 
   @override
   Widget build(BuildContext context) {
@@ -109,8 +113,8 @@ class NutrientRow extends StatelessWidget {
     final g = goal;
     final against = S.summaryAgainstGoal(
       percent,
-      g == null ? null : S.goalNumber(g),
-      g == null ? null : S.goalAmount(g, unit),
+      g == null ? null : S.goalNumber(id, unit, g, mean: mean),
+      g == null ? null : S.goalAmount(id, unit, g, mean: mean),
     );
     final amount = t == null ? null : S.nutrientAmount(t, unit);
     final p = percent;
@@ -127,7 +131,7 @@ class NutrientRow extends StatelessWidget {
         over: over,
         against: S.summaryAgainstGoalSpoken(
           percent,
-          g == null ? null : S.goalAmountSpoken(g, unit),
+          g == null ? null : S.goalAmountSpoken(id, unit, g, mean: mean),
         ),
       ),
       child: InkWell(

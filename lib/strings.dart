@@ -2,6 +2,7 @@
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
 import 'app_info.dart';
+import 'data/nutrients.dart' show Nutrients;
 import 'math/calorie_budget.dart' show roundForDisplay;
 import 'util/dates.dart';
 import 'util/units.dart';
@@ -15,7 +16,8 @@ import 'util/units.dart';
 //     text that Health Connect asks for; test/platform/health_privacy_native_test.dart
 //     checks that they say the same as healthPrivacyTitle and healthPrivacyText
 //     below)
-//   ios/Runner/Info.plist (CFBundleDisplayName)
+//   ios/Runner/Info.plist (CFBundleDisplayName, and the camera, photo and
+//     health usage texts)
 //   ios/WeightWidget/WeightWidget.swift (widget name and description in the
 //     widget gallery)
 //   ios/WeightWidget/Info.plist (CFBundleDisplayName of the widget)
@@ -1622,15 +1624,39 @@ class S {
   static String nutrientAmountSpoken(double v, String unit) =>
       '${nutrientNumber(v, unit)} ${unitSpoken(unit)}';
 
-  /// A goal as the Goals and Other nutrients screens show it: whole numbers
-  /// with their thousands comma, otherwise the decimals the goal has ("28.5",
-  /// "1.25"), to two places so a week's mean of goals stays short.
-  static String goalNumber(double v) =>
-      v == v.roundToDouble() ? count(v.round()) : _trimmed(v, 2);
-  static String goalAmount(double v, String unit) =>
-      '${goalNumber(v)} ${nutrientUnit(unit)}';
-  static String goalAmountSpoken(double v, String unit) =>
-      '${goalNumber(v)} ${unitSpoken(unit)}';
+  /// A goal of nutrient [id] without its unit, the one place the Summary
+  /// decides how a goal is written. Protein, carbs and fat goals are whole
+  /// grams as Home's meters show them (a goal set as 30% of 2,138 kcal is
+  /// 160.35 g and reads "160"). A week's goal ([mean]) is the mean of the days'
+  /// goals, a fraction nobody typed, and is written like an amount ("2,071").
+  /// Every other goal is a Daily Value or one typed on Other nutrients, and
+  /// keeps its own decimals ("28.5", "1.25"), to two places.
+  static String goalNumber(
+    int id,
+    String unit,
+    double v, {
+    bool mean = false,
+  }) {
+    final macro =
+        id == Nutrients.protein || id == Nutrients.carbs || id == Nutrients.fat;
+    if (mean || macro) {
+      return nutrientNumber(v, unit);
+    }
+    return v == v.roundToDouble() ? count(v.round()) : _trimmed(v, 2);
+  }
+
+  static String goalAmount(
+    int id,
+    String unit,
+    double v, {
+    bool mean = false,
+  }) => '${goalNumber(id, unit, v, mean: mean)} ${nutrientUnit(unit)}';
+  static String goalAmountSpoken(
+    int id,
+    String unit,
+    double v, {
+    bool mean = false,
+  }) => '${goalNumber(id, unit, v, mean: mean)} ${unitSpoken(unit)}';
   static String unitSpoken(String unit) => switch (unit) {
     'kcal' => 'kilocalories',
     'g' => 'grams',
@@ -1756,4 +1782,202 @@ class S {
       'You can turn sync off in Settings at any time. Entries already read stay '
       'in $appName until you delete them. You can also take away $appName '
       'access in Health Connect.';
+
+  // The same screen on iPhone: Apple Health, no Steps paragraph, no other
+  // platform named. (The native Android copy compares against the text above.)
+  static const healthPrivacyTextApple =
+      'Health sync is off until you turn it on in Settings. When it is on, '
+      '$appName reads your weigh-ins and workouts from Apple Health and keeps '
+      'them on this phone, in the $appName database.\n\n'
+      '$appName only reads. It never writes anything to Apple Health.\n\n'
+      'Nothing is sent anywhere else. $appName has no accounts, no ads and no '
+      'tracking.\n\n'
+      'You can turn sync off in Settings at any time. Entries already read stay '
+      'in $appName until you delete them. You can also take away $appName '
+      'access in the Health app.';
+
+  // Settings (tasks 7.2 and 8.2).
+  static const moreSettings = 'Settings';
+  static String moreSettingsSub(String healthName) =>
+      'Units, meal slots, backup, $healthName';
+  static const settingsTitle = 'Settings';
+  static const settingsUnits = 'Units';
+  static const settingsUnitsImperial = 'lb and in';
+  static const settingsUnitsMetric = 'kg and cm';
+  static const settingsUnitsNote =
+      'Changes only how numbers are shown. Nothing stored is converted.';
+  static const settingsFood = 'Food';
+  static const settingsMealSlots = 'Meal slots';
+  static const settingsMealSlotsSub = 'Names, order and default times';
+  static const settingsBackup = 'Backup';
+  static const settingsExport = 'Export all data';
+  static const settingsExportSub =
+      'One .zip file with JSON and CSV. You choose where it goes.';
+  static const settingsExportButton = 'Export';
+  static const settingsImport = 'Import a backup';
+  static const settingsImportSub = 'Replaces everything in $appName with the file';
+  static const settingsImportButton = 'Import';
+  static const settingsWorking = 'Working. Other buttons wait until this ends.';
+
+  // Export.
+  static const exportPreparing = 'Preparing the backup...';
+  static const exportSavedPlain = 'Saved.';
+  static String exportSavedTo(String where) => 'Saved to $where.';
+  static const exportFailed =
+      'The backup was not saved. Nothing in $appName was changed. Try again, '
+      'or pick a different place.';
+
+  // Import.
+  static const importReading = 'Reading the backup...';
+  static const importReplacing = 'Replacing your data...';
+  static const importPickTitle = 'Pick a $appName backup';
+  static const importPickFailed =
+      'The file could not be opened. Nothing was changed.';
+  static const importTooBig =
+      'That file is over 256 MB, which is too large to be a $appName backup. '
+      'Nothing was changed.';
+  static const importConfirmTitle = 'Replace all data with this backup?';
+  static const importExportFirst = 'Export first';
+  static const importReplace = 'Replace all data';
+  static String importFacts(String name, String? made, String counts) =>
+      made == null ? '$name: $counts.' : '$name, made $made: $counts.';
+  static String importWillReplace(String counts) =>
+      'Everything now in $appName is replaced: $counts.';
+  static const importKeepCopy = 'To keep a copy, export first.';
+  static String importDone(String counts) =>
+      'Imported: $counts. The rest alert and health sync settings of this '
+      'phone were not changed.';
+  static String importProblem(String reason) => switch (reason) {
+    'notExport' =>
+      'This is not a $appName backup. Pick the .zip file that Export made. '
+          'Nothing was changed.',
+    'damaged' => 'This backup is damaged and cannot be read. Nothing was changed.',
+    'unsupportedFormat' =>
+      'This backup is in a format this version of $appName cannot read. '
+          'Nothing was changed.',
+    'newerVersion' =>
+      'This backup was made by a newer version of $appName. Update the app '
+          'and try again. Nothing was changed.',
+    'incomplete' =>
+      'This backup is missing parts and cannot be used. Nothing was changed.',
+    'unknownData' =>
+      'This backup holds data this version of $appName does not know. '
+          'Update the app and try again. Nothing was changed.',
+    'badValues' =>
+      'This backup holds values $appName cannot use. Nothing was changed.',
+    'brokenLinks' =>
+      'Some records in this backup point to records that are not in it. '
+          'Nothing was changed.',
+    'tooLarge' =>
+      'This file is too large to be a $appName backup (the limit is 256 MB). '
+          'Pick a different file. Nothing was changed.',
+    _ => 'The backup could not be imported. Nothing was changed.',
+  };
+
+  /// 'Nov 1, 2026', always with the year.
+  static String dateWithYear(String localDate) {
+    final d = parseDate(localDate);
+    return '${_months[d.month - 1]} ${d.day}, ${d.year}';
+  }
+
+  static String countMeals(int n) => n == 1 ? '1 meal' : '${_n(n)} meals';
+  static String countWeighIns(int n) =>
+      n == 1 ? '1 weigh-in' : '${_n(n)} weigh-ins';
+  static String countWorkouts(int n) =>
+      n == 1 ? '1 workout' : '${_n(n)} workouts';
+  static String countCardio(int n) =>
+      n == 1 ? '1 cardio session' : '${_n(n)} cardio sessions';
+  static String _n(int n) => count(n);
+
+  // Meal slots.
+  static const mealSlotsTitle = 'Meal slots';
+  static const mealSlotsHeading = 'Slots, in order';
+  static String mealSlotUsed(int n) =>
+      n == 1 ? 'Used 1 time' : 'Used ${_n(n)} times';
+  static const mealSlotRename = 'Rename';
+  static const mealSlotRemove = 'Remove';
+  static const mealSlotAdd = '+ Add slot';
+  static const mealSlotAddTitle = 'New slot';
+  static const mealSlotRenameTitle = 'Rename slot';
+  static const mealSlotNameLabel = 'Name';
+  static String mealSlotDragSpoken(String name) => 'Reorder $name';
+  static String mealSlotMenuSpoken(String name) => 'Options for $name';
+  static String mealSlotRenamed(String name) => 'Renamed to $name.';
+  static String mealSlotAdded(String name) => 'Added $name.';
+  static String mealSlotRemoved(String name) =>
+      'Removed $name. Meals already logged in it are kept.';
+  static String mealSlotMoved(String name, int position) =>
+      'Moved $name to number $position.';
+  static const mealRulesHeading = 'Default meal by time of day';
+  static String mealRuleLine(int minute, String slot) =>
+      'From ${timeOfDay(minute)}, $slot';
+  static const mealRuleAdd = '+ Add a time';
+  static const mealRuleRemove = 'Remove';
+  static const mealRuleChangeTitle = 'Change time';
+  static const mealRuleAddTitle = 'Add a time';
+  static const mealRuleTime = 'From';
+  static const mealRuleSlot = 'Slot';
+  static const mealRulePickTime = 'Pick a time';
+  static String mealRuleChangeSpoken(String line) => 'Change: $line';
+  static String mealRuleRemoveSpoken(String line) => 'Remove: $line';
+  static String mealRuleSaved(String line) => 'Saved: $line.';
+  static String mealRuleRemoved(String line) => 'Removed: $line.';
+  static const mealSlotsLoadFailed = 'Could not read the meal slots.';
+  static String mealSlotProblem(String problem) => switch (problem) {
+    'blankName' => 'Type a name for the slot.',
+    'nameTaken' => 'Another slot already has that name.',
+    'noSuchSlot' => 'That slot is no longer there.',
+    'lastSlot' =>
+      'This is the only slot left. $appName needs at least one, so it cannot '
+          'be removed.',
+    'badMinute' => 'Pick a time of day.',
+    'minuteTaken' => 'Another default already starts at that time.',
+    'noSuchRule' => 'That time is no longer there.',
+    'firstRule' =>
+      'The 12:00 am time cannot be moved or removed. You can change its slot.',
+    _ => 'That change could not be saved.',
+  };
+
+  // Health section of Settings.
+  static String healthName(bool ios) => ios ? 'Apple Health' : 'Health Connect';
+  static String healthTitle(String name) => 'Sync with $name';
+  static String healthOffText(String name) =>
+      'Off. When on, $appName reads weigh-ins and workouts from $name. '
+      'Nothing is sent anywhere else.';
+  static String healthOnText(String name) =>
+      'On. $appName reads weigh-ins and workouts from $name. '
+      'Nothing is sent anywhere else.';
+  static const healthReadWeights = 'Read weigh-ins';
+  static const healthReadWorkouts = 'Read workouts';
+  static const healthNotReadYet = 'Not read yet';
+  static String healthLastRead(String when) => 'Last read $when';
+  static const healthPrivacyRow = 'How $appName uses health data';
+  static const healthIosManaged =
+      'Access is managed in the Health app. Open it, then Sharing, then Apps.';
+  static const healthBusy =
+      'A read is already running. Try again in a moment.';
+  static String healthDenied(bool ios) => ios
+      ? 'Access was not given. Sync is still off. You can give access in the '
+            'Health app.'
+      : 'Access was not given. Sync is still off. You can give it in Health '
+            'Connect, under App permissions.';
+  static String healthUnavailable(bool ios) => ios
+      ? 'Apple Health is not available on this device. Sync is still off.'
+      : 'Health Connect is not on this phone. Sync is still off. You can '
+            'install Health Connect from the Play Store.';
+  static const healthFailed =
+      'Could not read from the health store just now. $appName will try again '
+      'later.';
+  static String healthOnDone(int weights, int workouts) =>
+      'Sync is on. Added ${countWeighIns(weights)} and '
+      '${countWorkouts(workouts)}.';
+  static String healthTypeDone(String type, int added) =>
+      '$type is on. Added $added.';
+  static String healthTypeOff(String type) => '$type is off.';
+  static String healthTypeProblem(String type, bool denied, bool ios) => denied
+      ? '$type: access was not given.${ios ? '' : ' You can give it in Health Connect.'}'
+      : '$type: could not be read. $appName will try again later.';
+  static const healthOffDone = 'Sync is off. Entries already read stay.';
+  static String healthSwitchSpoken(String what, bool on) =>
+      '$what, ${on ? 'on' : 'off'}';
 }

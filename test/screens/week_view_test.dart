@@ -207,6 +207,41 @@ void main() {
     semantics.dispose();
   });
 
+  h.appTest("a week's goal is the mean of the days' goals, shown whole", (
+    tester,
+  ) async {
+    h.now = at('2026-11-08', 21, 0);
+    await h.seedGoals(
+      tester: tester,
+      from: at('2026-10-18', 8, 0),
+      overrides: {Nutrients.sodium: 2300},
+    );
+    await h.seedGoals(
+      tester: tester,
+      from: at('2026-11-07', 8, 0),
+      overrides: {Nutrients.sodium: 1500},
+    );
+    // Five days at 2,300 and two at 1,500: 14,500 over 7 is 2,071.43.
+    for (var i = 0; i < 7; i++) {
+      await h.seedMeal(tester, '2026-11-0${2 + i}', 1, [
+        food('Plate', {Nutrients.energy: 100, Nutrients.sodium: 1000}),
+      ]);
+    }
+    await openWeek(tester);
+    expect(
+      find.descendant(
+        of: row(Nutrients.sodium),
+        matching: find.textContaining('% of 2,071'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('2,071.'), findsNothing);
+    await tester.tap(row(Nutrients.sodium));
+    await settle(tester);
+    await waitFor(tester, find.textContaining('Top foods'));
+    expect(d('Goal 2,071 mg. 48% of the goal.'), findsOneWidget);
+  });
+
   h.appTest('over the week budget the sentence says over, with no minus', (
     tester,
   ) async {

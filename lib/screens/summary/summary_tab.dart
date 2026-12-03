@@ -8,6 +8,8 @@ import '../../app_scope.dart';
 import '../../data/summary_data.dart';
 import '../../strings.dart';
 import '../../util/dates.dart';
+import '../food/confirm_bar.dart';
+import '../food/notice_state.dart';
 import 'nutrient_detail_screen.dart';
 import 'nutrient_row.dart';
 import 'week_view.dart';
@@ -35,7 +37,7 @@ class SummaryTab extends StatefulWidget {
   State<SummaryTab> createState() => _SummaryTabState();
 }
 
-class _SummaryTabState extends State<SummaryTab> {
+class _SummaryTabState extends State<SummaryTab> with NoticeState<SummaryTab> {
   late String _day = widget.today;
   var _week = false;
 
@@ -178,9 +180,22 @@ class _SummaryTabState extends State<SummaryTab> {
             ),
           ),
           Expanded(child: _week ? _weekBody(monday) : _dayBody()),
+          if (notice != null)
+            ConfirmBar(
+              message: notice!.message(),
+              onUndo: notice!.undo == null ? null : undoNotice,
+            ),
         ],
       ),
     );
+  }
+
+  /// Opens a nutrient. A message still showing when the user comes back (a
+  /// meal deleted there, with its Undo) is shown here, for ten seconds again.
+  Future<void> _open(Widget screen) async {
+    final n = await Navigator.of(context)
+        .push<Notice>(MaterialPageRoute(builder: (_) => screen));
+    if (n != null && mounted) showNotice(n);
   }
 
   Widget _failed() => const Padding(
@@ -200,14 +215,8 @@ class _SummaryTabState extends State<SummaryTab> {
         key: ValueKey('day-$_day-$_opened'),
         summary: d,
         today: widget.today,
-        onNutrient: (n) => Navigator.of(context).push<void>(
-          MaterialPageRoute(
-            builder: (_) => NutrientDetailScreen.day(
-              id: n.id,
-              day: _day,
-              today: widget.today,
-            ),
-          ),
+        onNutrient: (n) => _open(
+          NutrientDetailScreen.day(id: n.id, day: _day, today: widget.today),
         ),
       );
     },
@@ -223,14 +232,12 @@ class _SummaryTabState extends State<SummaryTab> {
         key: ValueKey('week-$monday-$_opened'),
         week: w,
         today: widget.today,
-        onNutrient: (n) => Navigator.of(context).push<void>(
-          MaterialPageRoute(
-            builder: (_) => NutrientDetailScreen.week(
-              id: n.id,
-              day: monday,
-              today: widget.today,
-              week: n,
-            ),
+        onNutrient: (n) => _open(
+          NutrientDetailScreen.week(
+            id: n.id,
+            day: monday,
+            today: widget.today,
+            week: n,
           ),
         ),
       );

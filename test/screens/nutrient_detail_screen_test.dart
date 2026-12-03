@@ -3,6 +3,7 @@
 
 import 'dart:io';
 
+import 'package:daybook/data/goal_data.dart' show MacroMode;
 import 'package:daybook/data/nutrients.dart';
 import 'package:daybook/data/settings_data.dart';
 import 'package:daybook/parser/parser.dart';
@@ -203,6 +204,67 @@ void main() {
     expect(meals, hasLength(1));
   });
 
+  // Back at once: the message and its Undo follow the user to the Summary tab.
+  Future<void> goBack(WidgetTester tester) async {
+    await tester.tap(find.byType(BackButton));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  h.appTest('going back at once hands the Undo of a deleted meal to the '
+      'Summary tab', (tester) async {
+    await openLunchFromDetail(tester);
+    await deleteLunch(tester);
+    await goBack(tester);
+    expect(find.byType(NutrientDetailScreen), findsNothing);
+    expect(find.text('Lunch deleted, 776 kcal'), findsOneWidget);
+    expect(find.text('Undo'), findsOneWidget);
+    // The day is without the lunch, and Undo brings it back.
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    await waitFor(tester, find.text('1,266'));
+    expect(find.text('1,266'), findsOneWidget);
+    expect(find.text('Undo'), findsNothing);
+    final meals = await tester.runAsync(() => h.db.select(h.db.meals).get());
+    expect(meals, hasLength(2));
+  });
+
+  h.appTest('the message handed to the tab goes after ten seconds there', (
+    tester,
+  ) async {
+    await openLunchFromDetail(tester);
+    await deleteLunch(tester);
+    await goBack(tester);
+    await tester.pump(const Duration(seconds: 9));
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Undo'), findsNothing);
+    expect(find.textContaining('deleted'), findsNothing);
+    final meals = await tester.runAsync(() => h.db.select(h.db.meals).get());
+    expect(meals, hasLength(1));
+  });
+
+  h.appTest('a saved message handed to the tab has no Undo', (tester) async {
+    await openLunchFromDetail(tester, withParser: true);
+    await tester.tap(
+      find.widgetWithText(
+        FoodLineTile,
+        'Chicken, NS as to part and cooking method, NS as to skin eaten',
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('Remove from meal'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await waitFor(tester, d('Lunch saved, 200 kcal'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await goBack(tester);
+    expect(find.byType(NutrientDetailScreen), findsNothing);
+    expect(find.text('Lunch saved, 200 kcal'), findsOneWidget);
+    expect(find.text('Undo'), findsNothing);
+  });
+
   h.appTest('a meal edited and saved from the detail shows the message and the '
       'numbers change', (tester) async {
     await openLunchFromDetail(tester, withParser: true);
@@ -281,6 +343,25 @@ void main() {
     await settle(tester);
     await waitFor(tester, find.textContaining('Top foods'));
     expect(d('Goal 1.25 mg. 80% of the goal.'), findsOneWidget);
+  });
+
+  h.appTest('a macro goal set as a percentage shows whole grams in the header', (
+    tester,
+  ) async {
+    await h.seedGoals(tester: tester, mode: MacroMode.percent, p: 30, c: 40, f: 30);
+    await h.seedMeal(tester, '2026-11-12', 1, [
+      food('Plate', {Nutrients.energy: 100, Nutrients.protein: 100}),
+    ]);
+    await h.openApp(tester, size: tall);
+    await h.openSummary(tester);
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is NutrientRow && w.id == Nutrients.protein,
+      ),
+    );
+    await settle(tester);
+    await waitFor(tester, find.textContaining('Top foods'));
+    expect(d('Goal 160 g. 62% of the goal.'), findsOneWidget);
   });
 
   h.appTest('Top foods today does not stay today after midnight', (

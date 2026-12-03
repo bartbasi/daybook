@@ -56,6 +56,9 @@ class Gate extends QueryInterceptor {
   /// The text of every read, in order.
   final log = <String>[];
 
+  /// The values bound to each read in [log], in the same order.
+  final logArgs = <List<Object?>>[];
+
   @override
   Future<List<Map<String, Object?>>> runSelect(
     QueryExecutor executor,
@@ -64,6 +67,7 @@ class Gate extends QueryInterceptor {
   ) async {
     selects++;
     log.add(statement);
+    logArgs.add(args);
     await hold?.future;
     final bad = failReadsOf;
     if (bad != null && statement.contains(bad)) throw StateError('read failed');
@@ -165,6 +169,7 @@ class SummaryHarness {
     int kcal = 2138,
     int addBack = 100,
     Now? from,
+    MacroMode mode = MacroMode.grams,
     double p = 150,
     double c = 227,
     double f = 70,
@@ -177,6 +182,7 @@ class SummaryHarness {
         rate: WeeklyRate.stay,
         ownCalories: kcal,
         addBackPercent: addBack,
+        macroMode: mode,
         protein: p,
         carbs: c,
         fat: f,

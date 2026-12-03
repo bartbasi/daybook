@@ -108,6 +108,7 @@ class WeekView extends StatelessWidget {
               goal: n.goal,
               percent: n.percent,
               over: n.over,
+              mean: true,
               onTap: () => onNutrient(n),
             ),
         ],

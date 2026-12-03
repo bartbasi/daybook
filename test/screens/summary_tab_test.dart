@@ -3,6 +3,7 @@
 
 import 'dart:async';
 
+import 'package:daybook/data/goal_data.dart' show MacroMode;
 import 'package:daybook/data/nutrients.dart';
 import 'package:daybook/screens/summary/nutrient_detail_screen.dart';
 import 'package:daybook/screens/summary/nutrient_row.dart';
@@ -446,13 +447,21 @@ void main() {
     await h.openSummary(tester);
     await tapAndWait(tester, find.text('Week'), find.byType(WeekView));
     await chooseTab(tester, 'Weight');
-    final before = h.gate.selects;
+    final before = h.gate.log.length;
     // One more run on today changes a table the week reads.
     await h.seedRun(tester, 100);
     await settle(tester);
     await settle(tester);
-    // A week read is about 110 queries; today's day and Home are a handful.
-    expect(h.gate.selects - before, lessThan(40));
+    // Home and today's day read again; nothing reads another day. A week read
+    // is for the seven days of the week, so a day before today would show.
+    final reads = h.gate.logArgs.sublist(before);
+    expect(reads, isNotEmpty);
+    final dates = {
+      for (final args in reads)
+        for (final a in args)
+          if (a is String && RegExp(r'^\d{4}-\d\d-\d\d$').hasMatch(a)) a,
+    };
+    expect(dates, {'2026-11-12'});
   });
 
   // Item 3: the clamp, and > off for any day on or after today.
@@ -607,6 +616,26 @@ void main() {
     expect(inRow(Nutrients.fiber, '18% of 28.5'), findsOneWidget);
     expect(inRow(Nutrients.iron, '80% of 1.25'), findsOneWidget);
     expect(inRow(Nutrients.addedSugar, 'goal 0 g'), findsOneWidget);
+  });
+
+  h.appTest("macro goals set as percentages show whole grams, as Home's meters "
+      'do', (tester) async {
+    // 30% of 2,138 kcal is 160.35 g of protein, 40% is 213.8 g of carbs.
+    await h.seedGoals(tester: tester, mode: MacroMode.percent, p: 30, c: 40, f: 30);
+    await h.seedMeal(tester, '2026-11-12', 1, [
+      food('Plate', {
+        Nutrients.energy: 100,
+        Nutrients.protein: 100,
+        Nutrients.carbs: 50,
+      }),
+    ]);
+    await h.openApp(tester, size: tall);
+    expect(find.text('100 of 160 g'), findsOneWidget);
+    expect(find.text('50 of 214 g'), findsOneWidget);
+    await h.openSummary(tester);
+    expect(inRow(Nutrients.protein, '62% of 160'), findsOneWidget);
+    expect(inRow(Nutrients.carbs, '23% of 214'), findsOneWidget);
+    expect(find.textContaining('160.35'), findsNothing);
   });
 
   // M3: a shell redraw does not make the streams again.
