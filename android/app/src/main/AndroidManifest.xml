@@ -78,6 +78,7 @@
              is a plain text screen with no Flutter engine (PrivacyActivity.kt). -->
         <activity
             android:name=".PrivacyActivity"
+            android:theme="@style/PrivacyTheme"
             android:exported="true">
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"/>

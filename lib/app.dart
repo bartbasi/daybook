@@ -13,6 +13,7 @@ import 'data/health_data.dart';
 import 'data/off_client.dart';
 import 'data/settings_data.dart';
 import 'data/weight_data.dart';
+import 'platform/backup_files.dart';
 import 'platform/barcode.dart';
 import 'platform/health_sync.dart';
 import 'platform/rest_alert.dart';
@@ -39,6 +40,7 @@ class DaybookApp extends StatefulWidget {
     this.offClient,
     this.restAlert = const LocalRestAlert(),
     this.healthSync,
+    this.backupFiles = const PluginBackupFiles(),
     this.navigatorObservers = const [],
   });
 
@@ -65,6 +67,10 @@ class DaybookApp extends StatefulWidget {
   /// The phone's health store. Left out, the real one; a test passes a fake.
   /// Nothing calls it while sync is off, which is the default.
   final HealthSync? healthSync;
+
+  /// The save dialog and file picker for Export and Import. A test passes a
+  /// fake.
+  final BackupFiles backupFiles;
 
   /// Observers on the app's navigator. A test passes one to count routes.
   final List<NavigatorObserver> navigatorObservers;
@@ -135,6 +141,7 @@ class _DaybookAppState extends State<DaybookApp> {
       off: _off,
       restTimer: _restTimer,
       health: _health,
+      backup: widget.backupFiles,
       child: MaterialApp(
         title: S.title,
         theme: ThemeData(colorSchemeSeed: Colors.teal),
@@ -325,7 +332,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ? WorkoutsTab(today: today, selected: _index == _workouts)
                 : const SizedBox.shrink(),
             WeightTab(today: today),
-            const MoreScreen(),
+            MoreScreen(onBeforeImport: () => _home.currentState?.clearNotice()),
           ],
         ),
       ),

@@ -347,6 +347,26 @@ void main() {
     });
   });
 
+  group('one type turned off during a read', () {
+    test('turning Read workouts off while workouts are read stores nothing '
+        'for workouts and does not move its last read time', () async {
+      await turnOn();
+      final before = (await db.getHealthSettings()).workoutsLastReadMs;
+      final gate = Completer<void>();
+      store.gate = gate.future;
+      store.workouts = [work('w1', start: at('2026-11-13', 7, 0))];
+      now = Now.fromLocal('2026-11-14', 9 * 60, _cst);
+      final read = syncer.readIfDue();
+      await Future<void>.delayed(Duration.zero);
+      await syncer.setReadWorkouts(false);
+      gate.complete();
+      final r = await read;
+      expect(r.workouts.result, HealthResult.off);
+      expect(await allCardio(), isEmpty);
+      expect((await db.getHealthSettings()).workoutsLastReadMs, before);
+    });
+  });
+
   group('weigh-ins', () {
     test('stored in kilograms exactly as given, with source and id', () async {
       const kg = 81.123456789012;
@@ -1081,6 +1101,24 @@ void main() {
       expect(rows['walk']!.distanceMeters, isNull);
       // With the distance gone the session takes the general entry.
       expect(rows['fast']!.activityCode, '12145');
+    });
+
+    test('a walking pace of 12 mph is kept, above it the distance is ignored',
+        () async {
+      // 30 minutes: 5.95 miles is 11.9 mph, 6.05 miles is 12.1 mph. A run of
+      // 6.05 miles keeps its distance.
+      store.workouts = [
+        work('ok', type: 'WALKING', meters: milesToMeters(5.95),
+            start: at('2026-11-12', 8, 0)),
+        work('car', type: 'WALKING', meters: milesToMeters(6.05),
+            start: at('2026-11-12', 9, 0)),
+        work('run', meters: milesToMeters(6.05), start: at('2026-11-12', 10, 0)),
+      ];
+      await turnOn();
+      final rows = {for (final r in await allCardio()) r.sourceId!: r};
+      expect(rows['ok']!.distanceMeters, milesToMeters(5.95));
+      expect(rows['car']!.distanceMeters, isNull);
+      expect(rows['run']!.distanceMeters, milesToMeters(6.05));
     });
 
     test('a bicycling pace of 80 mph is kept, above it the distance is ignored',

@@ -1,6 +1,7 @@
 // Daybook. Copyright 2026 Play, Inc.
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../strings.dart';
@@ -17,10 +18,14 @@ class HealthPrivacyScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text(S.healthPrivacyTitle)),
-      body: const SafeArea(
+      body: SafeArea(
         child: SingleChildScrollView(
-          padding: EdgeInsets.all(16),
-          child: Text(S.healthPrivacyText),
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            defaultTargetPlatform == TargetPlatform.iOS
+                ? S.healthPrivacyTextApple
+                : S.healthPrivacyText,
+          ),
         ),
       ),
     );

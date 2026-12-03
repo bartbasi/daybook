@@ -15,4 +15,6 @@
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+    <!-- The screen Health Connect opens (PrivacyActivity.kt): light, with an action bar. -->
+    <style name="PrivacyTheme" parent="@android:style/Theme.DeviceDefault.Light.DarkActionBar"/>
 </resources>

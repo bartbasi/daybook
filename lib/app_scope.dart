@@ -11,6 +11,7 @@ import 'data/food_data.dart';
 import 'data/health_data.dart';
 import 'data/off_client.dart';
 import 'parser/parse_worker.dart';
+import 'platform/backup_files.dart';
 import 'platform/barcode.dart';
 import 'screens/workouts/rest_timer_bar.dart';
 import 'parser/user_snapshot_data.dart';
@@ -124,6 +125,7 @@ class AppScope extends InheritedWidget {
     this.off,
     this.restTimer,
     this.health,
+    this.backup = const PluginBackupFiles(),
     required super.child,
   });
 
@@ -153,6 +155,10 @@ class AppScope extends InheritedWidget {
   /// test that builds an AppScope by hand and never syncs.
   final HealthSyncer? health;
 
+  /// The phone's save dialog and file picker, for Export and Import. A test
+  /// passes a fake.
+  final BackupFiles backup;
+
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
     assert(scope != null, 'No AppScope above this widget');
@@ -168,5 +174,6 @@ class AppScope extends InheritedWidget {
       camera != old.camera ||
       off != old.off ||
       restTimer != old.restTimer ||
-      health != old.health;
+      health != old.health ||
+      backup != old.backup;
 }

@@ -48,6 +48,13 @@ mixin NoticeState<T extends StatefulWidget> on State<T> {
     if (mounted) setState(() => notice = null);
   }
 
+  /// Drops the message and its Undo now, with the rows the Undo holds. Import
+  /// calls this before it writes.
+  void clearNotice() {
+    _bannerTimer?.cancel();
+    if (mounted) setState(() => notice = null);
+  }
+
   Future<void> undoNotice() async {
     final n = notice;
     if (n == null || n.undo == null) return;

@@ -323,12 +323,12 @@ class ExportCheck {
 /// [ImportException] [importArchive] would. The user's database is not
 /// involved and the screen is not blocked.
 Future<ExportCheck> checkExport(List<int> bytes, {int maxBytes = _maxBytes}) =>
-    _refusing(() {
-      final moved = _moveable(bytes);
-      return Isolate.run(
-        () => _checkHere(moved.materialize().asUint8List(), maxBytes),
-      );
-    });
+    _refusing(() => _checkOffMain(_moveable(bytes), maxBytes));
+
+/// Top level so the closure sent to the worker captures only the moved bytes
+/// and the cap, not the caller's [List].
+Future<ExportCheck> _checkOffMain(TransferableTypedData moved, int max) =>
+    Isolate.run(() => _checkHere(moved.materialize().asUint8List(), max));
 
 /// [checkExport] on whatever isolate it is called on.
 Future<ExportCheck> _checkHere(List<int> bytes, int maxBytes) => _refusing(

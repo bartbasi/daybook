@@ -42,7 +42,9 @@ const healthMinGap = Duration(minutes: 15);
 // number can be doubled or worse.
 const _maxMetForCalories = 25.0;
 const _maxKcalPerMinuteWithoutWeight = 40.0;
-const _maxMphOnFoot = 40.0;
+const _maxMphRunning = 40.0;
+// A car trip logged as a walk must not get the fastest walking band.
+const _maxMphWalking = 12.0;
 const _maxMphBicycling = 80.0;
 
 /// What a read, or one type in a read, did.
@@ -251,7 +253,9 @@ class HealthSyncer {
           thirtyDays: thirtyDays,
         );
         // Sync was turned off during the read: stop, ask for nothing more.
-        if (parts[t]!.result == HealthResult.off) {
+        // (Only that type's own switch: the next type is still read.)
+        if (parts[t]!.result == HealthResult.off &&
+            !(await db.getHealthSettings()).on) {
           return HealthReadResult.all(HealthResult.off);
         }
       }
@@ -329,8 +333,10 @@ class HealthSyncer {
       return const HealthTypeResult(HealthResult.failed);
     }
     if (!inFront()) return const HealthTypeResult(HealthResult.failed);
-    // Turned off while the store was being read: drop what was found.
-    if (!(await db.getHealthSettings()).on) {
+    // Sync or this type turned off while the store was being read: drop what
+    // was found.
+    final after = await db.getHealthSettings();
+    if (!after.on || !after.isOn(type)) {
       return const HealthTypeResult(HealthResult.off);
     }
 
@@ -447,9 +453,11 @@ class HealthSyncer {
 
       // A distance that means a speed nobody can reach is not trusted.
       if (group != null && distance != null) {
-        final limit = group.name == 'Bicycling'
-            ? _maxMphBicycling
-            : _maxMphOnFoot;
+        final limit = switch (group.name) {
+          'Bicycling' => _maxMphBicycling,
+          'Walking' => _maxMphWalking,
+          _ => _maxMphRunning,
+        };
         if (metersToMiles(distance) / (seconds / 3600) > limit) {
           distance = null;
         }

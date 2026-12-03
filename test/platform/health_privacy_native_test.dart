@@ -92,6 +92,32 @@ void main() {
     expect(File('lib/platform/launch_intent.dart').existsSync(), isFalse);
   });
 
+  test('the native screen has a light and a dark theme, named on it', () {
+    final activity = _element(manifest, 'activity', r'\.PrivacyActivity');
+    expect(activity, contains('android:theme="@style/PrivacyTheme"'));
+    final light = File(
+      'android/app/src/main/res/values/styles.xml',
+    ).readAsStringSync();
+    final dark = File(
+      'android/app/src/main/res/values-night/styles.xml',
+    ).readAsStringSync();
+    expect(
+      light,
+      contains(
+        'name="PrivacyTheme" '
+        'parent="@android:style/Theme.DeviceDefault.Light.DarkActionBar"',
+      ),
+    );
+    expect(
+      dark,
+      contains(
+        'name="PrivacyTheme" parent="@android:style/Theme.DeviceDefault"',
+      ),
+    );
+    // DayNight needs API 29 and minSdk is 26.
+    expect(light + dark, isNot(contains('DayNight')));
+  });
+
   test('the native activity starts no Flutter engine and reads no network',
       () {
     final kt = File(

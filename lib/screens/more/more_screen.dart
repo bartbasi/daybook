@@ -1,6 +1,7 @@
 // Daybook. Copyright 2026 Play, Inc.
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
@@ -11,11 +12,15 @@ import '../goals/goals_screen.dart';
 import '../my_foods/my_foods_screen.dart';
 import '../saved_meals/saved_meals_screen.dart';
 import '../workouts/exercise_picker.dart' show openExerciseList;
+import 'settings_screen.dart';
 
 /// Things set up once and changed rarely: the saved meals, the foods and
 /// recipes you made.
 class MoreScreen extends StatefulWidget {
-  const MoreScreen({super.key});
+  const MoreScreen({super.key, this.onBeforeImport});
+
+  /// Passed to Settings: called just before an import writes.
+  final VoidCallback? onBeforeImport;
 
   @override
   State<MoreScreen> createState() => _MoreScreenState();
@@ -89,6 +94,22 @@ class _MoreScreenState extends State<MoreScreen> {
             subtitle: const Text(S.moreExercisesSub),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => openExerciseList(context),
+          ),
+          ListTile(
+            minTileHeight: 56,
+            title: const Text(S.moreSettings),
+            subtitle: Text(
+              S.moreSettingsSub(
+                S.healthName(defaultTargetPlatform == TargetPlatform.iOS),
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    SettingsScreen(onBeforeImport: widget.onBeforeImport),
+              ),
+            ),
           ),
         ],
       ),

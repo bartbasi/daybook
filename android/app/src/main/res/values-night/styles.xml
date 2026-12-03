@@ -15,4 +15,6 @@
     <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+    <!-- The screen Health Connect opens (PrivacyActivity.kt): dark when the phone is in dark mode. -->
+    <style name="PrivacyTheme" parent="@android:style/Theme.DeviceDefault"/>
 </resources>
