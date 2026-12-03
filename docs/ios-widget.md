@@ -54,16 +54,14 @@ Changing only the Swift code, the Info.plist or the entitlements does not need t
 
 ## Signing (by hand, once, in the Apple Developer portal)
 
-The CI build is unsigned, and an unsigned build ignores entitlements. Before the first signed build:
+The CI build is unsigned, and an unsigned build ignores entitlements. The exact portal steps, the certificate made without a Mac, the profiles and the GitHub secrets are in `docs/ios-testflight.md`. In short, before the first signed build:
 
 1. Under Identifiers, create the App Group `group.io.github.bartbasi.daybook`.
-2. On the App ID `io.github.bartbasi.daybook`, turn on App Groups and pick that group.
+2. On the App ID `io.github.bartbasi.daybook`, turn on App Groups (pick that group) and HealthKit.
 3. Create the App ID `io.github.bartbasi.daybook.WeightWidget`, turn on App Groups and pick the same group.
-4. Make a provisioning profile for each of the two App IDs (development for installing on the iPhone, App Store for TestFlight). The app's profile and the widget's profile both have to include the App Group.
+4. Make an App Store provisioning profile for each of the two App IDs. Both have to include the App Group, and the app's also HealthKit.
 
-5. In Xcode, under Signing and Capabilities, set the team on both targets, Runner and WeightWidget. Automatic signing fails for an extension with no team, and the project rightly sets none.
-
-A signed export in CI later needs a provisioning profile for both bundle ids, `io.github.bartbasi.daybook` and `io.github.bartbasi.daybook.WeightWidget`.
+No team is set in the Xcode project and nothing is set in Xcode by hand. The signed build in `.github/workflows/ios-testflight.yml` sets manual signing, the team and the two profiles on both targets inside the job only.
 
 If the widget shows only its name after a weigh-in on a signed build, the App Group is missing from one of the two profiles.
 

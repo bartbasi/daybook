@@ -1,0 +1,306 @@
+# Daybook. Copyright 2026 Play, Inc.
+# Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
+
+# Builds a signed iPhone app and uploads it to TestFlight. Started by hand
+# only. It needs an Apple Developer account and eight repository secrets; the
+# steps to make them are in docs/ios-testflight.md. The normal CI "iOS build"
+# job stays unsigned and does not use any of this.
+#
+# Signing is set up inside this job's checkout only (the Xcode project in the
+# repository is never changed): the two targets are switched to manual signing
+# with the two App Store profiles, and the export options are written here.
+
+name: iOS TestFlight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.47.7
+  APP_ID: io.github.bartbasi.daybook
+  WIDGET_ID: io.github.bartbasi.daybook.WeightWidget
+  APP_GROUP: group.io.github.bartbasi.daybook
+
+jobs:
+  testflight:
+    name: Signed build and TestFlight upload
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      # First, so a missing secret stops the run in seconds. Prints names only.
+      - name: Check that every secret is set
+        env:
+          IOS_DISTRIBUTION_CERT_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERT_P12_BASE64 }}
+          IOS_DISTRIBUTION_CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
+          IOS_APP_PROFILE_BASE64: ${{ secrets.IOS_APP_PROFILE_BASE64 }}
+          IOS_WIDGET_PROFILE_BASE64: ${{ secrets.IOS_WIDGET_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_P8_BASE64 }}
+        run: |
+          missing=""
+          for name in IOS_DISTRIBUTION_CERT_P12_BASE64 IOS_DISTRIBUTION_CERT_PASSWORD IOS_APP_PROFILE_BASE64 IOS_WIDGET_PROFILE_BASE64 APPLE_TEAM_ID APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_P8_BASE64; do
+            if [ -z "${!name}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::These repository secrets are not set:$missing. The steps to make them are in docs/ios-testflight.md."
+            exit 1
+          fi
+          echo "All eight secrets are set."
+
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      # A keychain that exists only for this job. Its password is made here and
+      # used only here.
+      - name: Import the distribution certificate
+        env:
+          CERT_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/daybook-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          printf '%s' "$CERT_P12_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/distribution.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          if ! security import "$RUNNER_TEMP/distribution.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN" > /dev/null; then
+            echo "::error::The certificate file would not import. Check that the .p12 password secret matches the password the file was made with, and that the base64 secret is the whole file."
+            exit 1
+          fi
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          # Put the new keychain first in the search list, keeping the others.
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"$//')
+          security find-identity -v -p codesigning "$KEYCHAIN" | tee "$RUNNER_TEMP/identities.txt"
+          if ! grep -q "Apple Distribution" "$RUNNER_TEMP/identities.txt"; then
+            echo "::error::The imported file holds no Apple Distribution certificate with its private key. See docs/ios-testflight.md, step 5."
+            exit 1
+          fi
+
+      # Installs the two profiles and checks each one before the long build:
+      # right bundle id, right team, App Store type, App Group (and HealthKit
+      # for the app) included.
+      - name: Install and check the provisioning profiles
+        env:
+          APP_PROFILE_BASE64: ${{ secrets.IOS_APP_PROFILE_BASE64 }}
+          WIDGET_PROFILE_BASE64: ${{ secrets.IOS_WIDGET_PROFILE_BASE64 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          PB=/usr/libexec/PlistBuddy
+          TEAM_ID="$(printf '%s' "$TEAM_ID" | tr -d '[:space:]')"
+          # Older Xcode versions look in the first folder, Xcode 16 and later in the second.
+          PROFILES_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
+          PROFILES_DIR_NEW="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$PROFILES_DIR" "$PROFILES_DIR_NEW"
+
+          install_profile() {
+            label="$1"; b64="$2"; bundle_id="$3"; needs_health="$4"
+            file="$RUNNER_TEMP/$label.mobileprovision"
+            plist="$RUNNER_TEMP/$label-profile.plist"
+            printf '%s' "$b64" | tr -d '[:space:]' | base64 --decode > "$file"
+            if ! security cms -D -i "$file" > "$plist" 2>/dev/null; then
+              echo "::error::The $label profile secret is not a provisioning profile. It must be the base64 of the .mobileprovision file."
+              exit 1
+            fi
+            uuid="$($PB -c 'Print :UUID' "$plist")"
+            name="$($PB -c 'Print :Name' "$plist")"
+            appid="$($PB -c 'Print :Entitlements:application-identifier' "$plist")"
+            if [ "$appid" != "$TEAM_ID.$bundle_id" ]; then
+              echo "::error::The $label profile is for a different bundle id or team than $bundle_id under the team in APPLE_TEAM_ID."
+              exit 1
+            fi
+            if $PB -c 'Print :ProvisionedDevices' "$plist" > /dev/null 2>&1; then
+              echo "::error::The $label profile is a development or ad hoc profile. It must be an App Store profile."
+              exit 1
+            fi
+            if ! grep -q "$APP_GROUP" "$plist"; then
+              echo "::error::The $label profile does not include the App Group $APP_GROUP. Add the group to the App ID, then make the profile again."
+              exit 1
+            fi
+            if [ "$needs_health" = "yes" ] && ! grep -q "com.apple.developer.healthkit" "$plist"; then
+              echo "::error::The $label profile does not include HealthKit. Turn on HealthKit for the App ID, then make the profile again."
+              exit 1
+            fi
+            cp "$file" "$PROFILES_DIR/$uuid.mobileprovision"
+            cp "$file" "$PROFILES_DIR_NEW/$uuid.mobileprovision"
+            echo "Installed the $label profile named \"$name\" ($uuid)."
+            echo "${label}_PROFILE_UUID=$uuid" >> "$GITHUB_ENV"
+            echo "${label}_PROFILE_NAME=$name" >> "$GITHUB_ENV"
+          }
+
+          install_profile APP "$APP_PROFILE_BASE64" "$APP_ID" yes
+          install_profile WIDGET "$WIDGET_PROFILE_BASE64" "$WIDGET_ID" no
+
+      # Switches the two targets to manual signing in this job's copy of the
+      # project (Release configuration only). The committed project is not
+      # touched, so the unsigned CI build is not affected.
+      - name: Set manual signing on the two targets, in this checkout only
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          TEAM_ID="$(printf '%s' "$TEAM_ID" | tr -d '[:space:]')"
+          export TEAM_ID
+          if ! ruby -e "require 'xcodeproj'" 2>/dev/null; then
+            gem install xcodeproj --user-install
+          fi
+          ruby <<'RUBY'
+          require 'xcodeproj'
+          project = Xcodeproj::Project.open('ios/Runner.xcodeproj')
+          profiles = {
+            'Runner' => ENV.fetch('APP_PROFILE_NAME'),
+            'WeightWidget' => ENV.fetch('WIDGET_PROFILE_NAME')
+          }
+          profiles.each do |target_name, profile|
+            target = project.targets.find { |t| t.name == target_name }
+            abort("Target #{target_name} not found in the Xcode project.") if target.nil?
+            config = target.build_configurations.find { |c| c.name == 'Release' }
+            abort("No Release configuration on #{target_name}.") if config.nil?
+            settings = config.build_settings
+            settings['CODE_SIGN_STYLE'] = 'Manual'
+            settings['DEVELOPMENT_TEAM'] = ENV.fetch('TEAM_ID')
+            settings['PROVISIONING_PROFILE_SPECIFIER'] = profile
+            settings['CODE_SIGN_IDENTITY'] = 'Apple Distribution'
+            settings['CODE_SIGN_IDENTITY[sdk=iphoneos*]'] = 'Apple Distribution'
+          end
+          project.save
+          puts 'Manual signing set on Runner and WeightWidget (Release).'
+          RUBY
+
+      # method app-store-connect is the current name (Xcode 15.3 and later);
+      # the old name app-store is deprecated. Not letting Xcode manage the
+      # build number keeps the export from asking Apple for anything.
+      - name: Write the export options
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          PB=/usr/libexec/PlistBuddy
+          TEAM_ID="$(printf '%s' "$TEAM_ID" | tr -d '[:space:]')"
+          OPTS="$RUNNER_TEMP/ExportOptions.plist"
+          rm -f "$OPTS"
+          $PB -c "Add :method string app-store-connect" "$OPTS" > /dev/null
+          $PB -c "Add :teamID string $TEAM_ID" "$OPTS"
+          $PB -c "Add :signingStyle string manual" "$OPTS"
+          $PB -c "Add :signingCertificate string Apple Distribution" "$OPTS"
+          $PB -c "Add :manageAppVersionAndBuildNumber bool false" "$OPTS"
+          $PB -c "Add :stripSwiftSymbols bool true" "$OPTS"
+          $PB -c "Add :provisioningProfiles dict" "$OPTS"
+          $PB -c "Add :provisioningProfiles:$APP_ID string $APP_PROFILE_NAME" "$OPTS"
+          $PB -c "Add :provisioningProfiles:$WIDGET_ID string $WIDGET_PROFILE_NAME" "$OPTS"
+          plutil -lint "$OPTS"
+          plutil -p "$OPTS"
+
+      # The build number is the run number of this workflow, so it rises on
+      # every run. The version name stays the one in pubspec.yaml.
+      # Do not rename this file (the count would start again at 1) and start a
+      # new run instead of using Re-run (a re-run keeps its number).
+      - name: Build the signed IPA
+        run: |
+          flutter build ipa --release \
+            --build-number="$GITHUB_RUN_NUMBER" \
+            --export-options-plist="$RUNNER_TEMP/ExportOptions.plist"
+          ls -l build/ios/ipa
+
+      - name: Check the IPA, the widget and the signed entitlements
+        run: |
+          set -o pipefail
+          shopt -s nullglob
+          ipas=(build/ios/ipa/*.ipa)
+          if [ "${#ipas[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one .ipa in build/ios/ipa, found ${#ipas[@]}."
+            exit 1
+          fi
+          IPA="${ipas[0]}"
+          CHECK="$RUNNER_TEMP/ipa-check"
+          rm -rf "$CHECK"; mkdir -p "$CHECK"
+          unzip -q "$IPA" -d "$CHECK"
+          APP="$CHECK/Payload/Runner.app"
+          EXT="$APP/PlugIns/WeightWidget.appex"
+          if [ ! -d "$EXT" ]; then
+            echo "::error::WeightWidget.appex is not inside the IPA."
+            exit 1
+          fi
+          codesign --verify --deep --strict "$APP"
+          codesign -d --entitlements - --xml "$APP" 2>/dev/null > "$CHECK/app-entitlements.plist"
+          codesign -d --entitlements - --xml "$EXT" 2>/dev/null > "$CHECK/widget-entitlements.plist"
+          for f in app widget; do
+            if ! grep -q "$APP_GROUP" "$CHECK/$f-entitlements.plist"; then
+              echo "::error::The signed $f does not carry the App Group $APP_GROUP."
+              exit 1
+            fi
+          done
+          if ! grep -q "com.apple.developer.healthkit" "$CHECK/app-entitlements.plist"; then
+            echo "::error::The signed app does not carry the HealthKit entitlement."
+            exit 1
+          fi
+          built="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")"
+          if [ "$built" != "$GITHUB_RUN_NUMBER" ]; then
+            echo "::error::The app's build number is $built, expected $GITHUB_RUN_NUMBER."
+            exit 1
+          fi
+          widget_built="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$EXT/Info.plist")"
+          if [ "$widget_built" != "$built" ]; then
+            echo "::error::The widget's build number is $widget_built, the app's is $built."
+            exit 1
+          fi
+          echo "IPA ok: widget inside, App Group on both, HealthKit on the app, build number $built."
+          echo "IPA_PATH=$IPA" >> "$GITHUB_ENV"
+
+      # Uploads with altool and an API key, the form Flutter's deployment page
+      # gives. altool has been reported to exit 0 after a failed upload, so the
+      # output is checked as well as the exit code. The step fails if either
+      # says the upload failed.
+      - name: Upload to TestFlight
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_P8_BASE64 }}
+        run: |
+          KEY_ID="$(printf '%s' "$KEY_ID" | tr -d '[:space:]')"
+          ISSUER_ID="$(printf '%s' "$ISSUER_ID" | tr -d '[:space:]')"
+          KEY_DIR="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$KEY_DIR"
+          printf '%s' "$KEY_P8_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEY_DIR/AuthKey_$KEY_ID.p8"
+          chmod 600 "$KEY_DIR/AuthKey_$KEY_ID.p8"
+
+          LOG="$RUNNER_TEMP/upload.log"
+          set +e
+          xcrun altool --upload-app -f "$IPA_PATH" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID" > "$LOG" 2>&1
+          rc=$?
+          cat "$LOG"
+          if [ "$rc" -eq 0 ] && ! grep -Eqi '^\*\*\* Error|ERROR:|Failed to|UPLOAD FAILED' "$LOG"; then
+            echo "Uploaded with altool."
+            exit 0
+          fi
+          echo "::error::The upload failed (altool exit $rc). See the log above and the common errors in docs/ios-testflight.md."
+          exit 1
+
+      # Always, even after a failure: the keychain, the certificate file, the
+      # profiles, the API key and the export options.
+      - name: Delete the keychain, keys and profiles
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/daybook-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/distribution.p12" "$RUNNER_TEMP/identities.txt" "$RUNNER_TEMP/upload.log" "$RUNNER_TEMP/ExportOptions.plist"
+          rm -f "$RUNNER_TEMP"/APP.mobileprovision "$RUNNER_TEMP"/WIDGET.mobileprovision "$RUNNER_TEMP"/APP-profile.plist "$RUNNER_TEMP"/WIDGET-profile.plist
+          rm -rf "$RUNNER_TEMP/ipa-check"
+          for uuid in "${APP_PROFILE_UUID:-}" "${WIDGET_PROFILE_UUID:-}"; do
+            if [ -n "$uuid" ]; then
+              rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"
+              rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$uuid.mobileprovision"
+            fi
+          done
+          rm -rf "$HOME/.appstoreconnect/private_keys"
+          echo "Cleanup done."
