@@ -273,14 +273,6 @@ Two more behaviors to know about:
 
 - **A workout continued days after it started counts the whole span.** Time and calories run from the start to the last logged set, and the database has no place for breaks. Resume is offered only right after Finish, so this takes leaving a workout open for days and then logging another set. Typing your own calorie number, or deleting the workout, fixes it.
 - **A fast second tap near the bottom of the workout list can land on Skip.** When a set is logged the rest bar appears at once, and the list scrolls the next set into view about a third of a second later. In between, the place where a lower row's check was is the bar. Nothing is lost, but that set is not logged and the rest is skipped. Seen by reading the code, not on a phone; it is on the phone list.
-
-## Where things stand that are not on GitHub yet
-
-Everything from the cardio screen onward is committed on this computer and not pushed, because the pieces were built side by side and each had review rounds. That is the cardio screen and its tests, the Summary tab, health sync, Settings with export and import, and About with the License page.
-
-- **Run here:** each task's own tests were run by its implementer, and the cardio screen's by a second pass after its first version turned out never to have been run. The whole suite has not been run in one go on a quiet tree since these pieces met.
-- **Never built:** health sync's Android and iPhone setup, the small native privacy screen, and the two new plugins for files and links have never been built, here or on CI.
-- **CI:** the last run on main passed the iOS jobs and failed the Android emulator job in the workout flow, on the runner's default 320 by 480 screen. A run on a branch with a Pixel 6 sized screen passed that job. That change is among the commits waiting.
 - **At 320 by 568 with the largest text size, the first "Start again" row is below the bottom bar on the Workouts tab**, so the 1-tap start needs a scroll there. It fits at the Fold's cover width with the largest text, and at 320 wide with normal text. Measured with the test font, which is wider than a phone's. One fix would be dropping the tab's own "Workouts" title at large text sizes.
 - **The same workout or weigh-in written to the health store by two apps arrives twice.**
 - **A session read from the health store uses the phone's current time zone for its day**, so one logged just after midnight before a clock change, or abroad, can land on the neighbouring day.
@@ -292,6 +284,14 @@ Everything from the cardio screen onward is committed on this computer and not p
 - **The device tests cannot count screens pushed**; the 3-tap cardio target's "no second screen" is proven in the local tests only.
 - **The License page's list of Android libraries was built from the plugins' build files and an APK from 13 November**, which is older than health sync, notifications and the link opener. The first CI build of the current app should be read for its real list. Three things wait on that: whether CameraX carries a library called libyuv (BSD), the license of javax.inject (not named on the page because no license file for it is on this computer), and whether anything new came in with the health and link plugins.
 - **One copyright line on the License page is not a word for word copy.** The Android build library's sources carry Oracle lines with different years in different files, and its own sources could not be read here, so the page says "Copyright (c) Oracle and/or its affiliates. All rights reserved." with no years.
+
+## Where things stand that are not on GitHub yet
+
+Everything from the cardio screen onward is committed on this computer and not pushed, because the pieces were built side by side and each had review rounds. That is the cardio screen and its tests, the Summary tab, health sync, Settings with export and import, and About with the License page.
+
+- **Run here:** each task's own tests were run by its implementer, and the cardio screen's by a second pass after its first version turned out never to have been run. The whole suite has not been run in one go on a quiet tree since these pieces met.
+- **Never built:** health sync's Android and iPhone setup, the small native privacy screen, and the two new plugins for files and links have never been built, here or on CI.
+- **CI:** the last run on main passed the iOS jobs and failed the Android emulator job in the workout flow, on the runner's default 320 by 480 screen. A run on a branch with a Pixel 6 sized screen passed that job. That change is among the commits waiting.
 
 ## Not finished
 
@@ -344,16 +344,31 @@ Workouts (step 4, what is built so far), on the Z Fold 5:
 - Does the "Rest done" notification vibrate, and how does its small icon look in the status bar?
 - Turn Daybook's notifications off in the phone's settings, then start a rest: "Alert me when rest ends" should be back. Tap it: the phone either asks again or the app says notifications are turned off. Tell me which.
 - Log two sets quickly, one right after the other, on rows near the bottom of the screen. Tell me if the second tap ever lands on Skip.
-- Cardio: tap Cardio on Home. With a recent activity it should open with that activity named in the bar by Save, the cursor in Duration and the number pad up. Type 30, tap Next (Android) or the Distance field (iPhone), type 3.1, tap Save. Count your touches: 3. On the Fold's cover screen, tell me if Distance is hidden when the pad comes up.
-- Cardio, first time: it should open with no keyboard and "Other..." in view. Pick an activity; the cursor should go to Duration.
-- Summary: compare today's numbers with Home's. Tap a nutrient, tap a food, delete the meal, go back at once: "deleted, Undo" should follow you, and Undo should bring the meal back.
-- Settings, Export: save a backup to Files. Then Import that same file: the question should name the file, its date and its counts. Replace, and check your data is all there.
-- Settings, Health: turn sync on. Health Connect should list weight, exercise, distance, calories and steps. Untick Steps: weigh-ins should still arrive. Tap Health Connect's link to Daybook's privacy text: it should show a plain page and Back should return to Health Connect.
-- After a workout recorded by your watch arrives, compare its calories with what the watch app shows. Tell me if Daybook's is higher.
-- About: every link opens what it says. The License page scrolls to the end without stalling.
 - Scroll the Workouts tab down, start a routine from there, finish it and tap Done: the tab should be back at the top with "Start again" in view. Do the same by switching to another tab and back.
 - At the end of a rest the phone should buzz once. Tell me if the buzz is too weak to notice with the phone on a bench, and whether it still comes with touch vibration turned off in the phone's settings.
 - On the running workout screen, the rest timer's buttons and the last "+ Add set" should sit clear of the phone's bottom bar, with button navigation and with gestures.
+
+Cardio (step 5), on the Z Fold 5:
+- Tap Cardio on Home. With a recent activity it should open with that activity named in the bar by Save, the cursor in Duration and the number pad up. Type 30, tap Next (Android) or the Distance field (iPhone), type 3.1, tap Save. Count your touches: 3. On the Fold's cover screen, tell me if Distance is hidden when the pad comes up.
+- The first time, it should open with no keyboard and "Other..." in view. Pick an activity; the cursor should go to Duration.
+
+Summary (step 6), on the Z Fold 5:
+- Compare today's numbers with Home's. Tap a nutrient, tap a food, delete the meal, go back at once: "deleted, Undo" should follow you, and Undo should bring the meal back.
+
+Settings, export and import (step 8), on the Z Fold 5:
+- Export: save a backup to Files. Then Import that same file: the question should name the file, its date and its counts. Replace, and check your data is all there.
+- Import a backup while a "Deleted, Undo" message from the Weight tab is still showing: the message should be gone, and nothing in the imported data should change.
+- With a large diary, time Export and Import and watch for the screen freezing. Both should show words while they work.
+- Start an import and swipe Daybook away while it says "Replacing your data". Open it again: the data should be all old or all new, never mixed.
+- Settings, Meal slots: remove a slot, then Undo. The slot and its times should be back as they were.
+
+Health sync (step 7), on the Z Fold 5. None of this has run on a phone:
+- Turn sync on. Health Connect should list weight, exercise, distance, calories and steps. Untick Steps: weigh-ins should still arrive. Tap Health Connect's link to Daybook's privacy text: it should show a plain page and Back should return to Health Connect.
+- After a workout recorded by your watch arrives, compare its calories with what the watch app shows. Tell me if Daybook's is higher.
+
+About (step 8), on the Z Fold 5:
+- Every link opens what it says. The License page scrolls to the end without stalling.
+- Send feedback should open your mail app with the address and the subject filled in and nothing else.
 
 Weight (step 1), on the iPhone, once there is a signed build (see docs/ios-widget.md for the Apple Developer steps):
 - The widget appears in the widget gallery, in the small and medium sizes.
