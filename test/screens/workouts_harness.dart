@@ -225,11 +225,15 @@ class WorkoutHarness {
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 10));
         await tester.pump(const Duration(milliseconds: 10));
-        try {
-          await tester.runAsync(
-            () => db.close().timeout(const Duration(seconds: 5)),
-          );
-        } on TimeoutException {
+        // runAsync catches an error and answers null, so the close answers a
+        // value: true when it finished, false when it did not in time.
+        final closed = await tester.runAsync(
+          () => db
+              .close()
+              .then((_) => true)
+              .timeout(const Duration(seconds: 5), onTimeout: () => false),
+        );
+        if (closed != true) {
           const why =
               'The database did not close within 5 seconds: a query is still '
               'held (use h.gate() for a Completer that holds one).';

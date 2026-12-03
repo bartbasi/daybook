@@ -22,10 +22,13 @@ import 'package:daybook/math/calorie_budget.dart';
 import 'package:daybook/screens/cardio/cardio_screen.dart';
 import 'package:daybook/strings.dart';
 import 'package:daybook/util/units.dart';
+import 'package:drift/drift.dart' hide isNotNull, isNull;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../integration_test/flows/cardio_flow.dart';
+import '../../integration_test/flows/flow_helpers.dart' show hits, tapInView;
 import '../screens/workouts_harness.dart';
 import 'tap_counter.dart';
 
@@ -90,20 +93,52 @@ void main() {
   }
 
   Future<List<CardioSession>> sessions(WidgetTester tester) =>
-      h.real(tester, () => h.db.select(h.db.cardioSessions).get());
+      h.real(
+        tester,
+        () => (h.db.select(h.db.cardioSessions)
+              ..orderBy([(c) => OrderingTerm.asc(c.id)]))
+            .get(),
+      );
 
   Future<void> waitForScreen(WidgetTester tester) async {
     await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
     await tester.pump(const Duration(milliseconds: 500));
   }
 
+  /// The keyboard of a phone, up while a field has the cursor.
+  Future<void> keyboardUp(WidgetTester tester, double height) async {
+    if (height == 0) return;
+    tester.view.viewInsets = FakeViewPadding(bottom: height);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pump(const Duration(milliseconds: 100));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  /// Whether a touch on [field] would reach it right now, with nothing
+  /// scrolled by the test: it is above the keyboard and not under the bar. The
+  /// numbers are printed, so a size that fails can be read.
+  bool reachable(WidgetTester tester, Finder field, double keyboard, String at) {
+    final box = tester.getRect(field);
+    final height = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    final shown = box.top >= 0 && box.bottom <= height - keyboard;
+    final ok = shown && hits(tester, field);
+    // ignore: avoid_print
+    print('speed target 6, $at: Distance $box, view height $height, keyboard '
+        '$keyboard, hit without a scroll: $ok');
+    return ok;
+  }
+
   /// Duration 30 and Distance 3.1, from the cardio screen just opened with
   /// Running picked, then Save: taps 2 and 3. [next] is the keyboard's Next
-  /// action; otherwise Distance is tapped (an iPhone has no Next key).
+  /// action; otherwise Distance is tapped (an iPhone has no Next key), and only
+  /// when a touch can reach it without any scroll.
   Future<void> typeAndSave(
     WidgetTester tester,
     TapCounter taps, {
     required bool next,
+    required double keyboard,
+    required String at,
   }) async {
     expect(focused(tester, duration()), isTrue, reason: 'Duration has the '
         'cursor when the screen opens');
@@ -111,6 +146,11 @@ void main() {
     if (next) {
       await taps.keyboardAction(TextInputAction.next); // tap 2
     } else {
+      expect(
+        reachable(tester, distance(), keyboard, at),
+        isTrue,
+        reason: 'Distance cannot be hit without a scroll at $at',
+      );
       await taps.tap(distance()); // tap 2
     }
     await tester.pump();
@@ -118,9 +158,34 @@ void main() {
     await taps.type(distance(), '3.1');
     await settle(tester);
     expect(find.text('383 kcal estimate'), findsOneWidget);
+    // Save is in the bar, above the keyboard.
+    expect(hits(tester, saveButton()), isTrue, reason: 'Save is reachable');
     await taps.tap(saveButton()); // tap 3
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  /// Taps [start] (counted 1, in view without a scroll), then the same steps:
+  /// exactly one route is pushed, for the screen, and none after it.
+  Future<void> logFrom(
+    WidgetTester tester,
+    _Pushes pushes,
+    Finder start, {
+    required bool next,
+    required double keyboard,
+    required String at,
+    String flow = 'Log a cardio session',
+  }) async {
+    final taps = TapCounter(tester);
+    final before = pushes.count;
+    await tapInView(tester, taps, start); // tap 1
+    await waitForScreen(tester);
+    final opened = pushes.count;
+    expect(opened, before + 1, reason: 'one route for the cardio screen');
+    await keyboardUp(tester, keyboard);
+    await typeAndSave(tester, taps, next: next, keyboard: keyboard, at: at);
+    taps.expectCount(3, flow: '$flow, $at');
+    expect(pushes.count, opened, reason: 'nothing after the screen opened');
   }
 
   /// What the stored session and Home say after the run.
@@ -135,75 +200,90 @@ void main() {
     expect(row.durationSeconds, 1800);
     expect(row.distanceMeters, closeTo(milesToMeters(3.1), 1e-9));
     expect(row.kcalEstimated, closeTo(9.3 * lbToKg(181.8) * 0.5, 1e-9));
-    expect(find.text('Running saved, 383 kcal'), findsOneWidget);
-    // The day's budget went from 2,000 to 2,383.
-    expect(find.text('Goal 2,000 + exercise 383 - food 0'), findsOneWidget);
-    expect(find.text('2,383'), findsOneWidget);
   }
 
-  group('target 6: log a cardio session', () {
-    h.appTest('from Home, Android: Cardio, Next, Save are 3 counted taps '
-        'and no route is pushed after the screen opens', (tester) async {
-      await seed(tester);
-      final pushes = _Pushes();
-      await h.openApp(tester, observers: [pushes]);
-      expect(find.text('Goal 2,000 + exercise 0 - food 0'), findsOneWidget);
-      final taps = TapCounter(tester);
+  // The phones the targets are measured on: the default test size with no
+  // keyboard, and small phones with the keyboard up while Duration has the
+  // cursor.
+  final phones = [
+    (const Size(400, 800), 0.0),
+    (const Size(375, 667), 216.0),
+    (const Size(360, 640), 260.0),
+    (const Size(320, 568), 260.0),
+  ];
 
-      await taps.tap(homeCardio()); // tap 1
-      await waitForScreen(tester);
-      final opened = pushes.count;
-      await typeAndSave(tester, taps, next: true);
+  for (final (size, keyboard) in phones) {
+    final at =
+        '${size.width.toInt()} x ${size.height.toInt()}, keyboard ${keyboard.toInt()}';
 
-      taps.expectCount(3, flow: 'Log a cardio session');
-      expect(pushes.count, opened, reason: 'nothing after the screen opened');
-      await expectSaved(tester);
+    group('target 6 at $at', () {
+      h.appTest('from Home, Android: Cardio, Next, Save are 3 counted taps '
+          'and one route is pushed', (tester) async {
+        await seed(tester);
+        final pushes = _Pushes();
+        await h.openApp(tester, size: size, observers: [pushes]);
+        expect(find.text('Goal 2,000 + exercise 0 - food 0'), findsOneWidget);
+
+        await logFrom(tester, pushes, homeCardio(),
+            next: true, keyboard: keyboard, at: at);
+        await expectSaved(tester);
+        expect(find.text('Running saved, 383 kcal'), findsOneWidget);
+        expect(find.text('Goal 2,000 + exercise 383 - food 0'), findsOneWidget);
+        expect(find.text('2,383'), findsOneWidget);
+      });
+
+      h.appTest('from Home, iPhone: a tap on Distance instead of Next is '
+          'still 3 counted taps, with Distance hit without a scroll', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        try {
+          await seed(tester);
+          final pushes = _Pushes();
+          await h.openApp(tester, size: size, observers: [pushes]);
+
+          await logFrom(tester, pushes, homeCardio(),
+              next: false, keyboard: keyboard, at: at, flow: 'iPhone');
+          await expectSaved(tester);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+
+      h.appTest('from the Workouts tab, with routines: Log cardio, then the '
+          'same, is 3 counted taps', (tester) async {
+        await seed(tester);
+        await h.seedSample(tester);
+        final pushes = _Pushes();
+        await h.openApp(tester, size: size, observers: [pushes]);
+        await h.openWorkoutsTab(tester); // not counted: the start is this tab
+        await logFrom(
+          tester,
+          pushes,
+          find.ancestor(
+            of: find.text(S.logCardio),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+          next: true,
+          keyboard: keyboard,
+          at: at,
+          flow: 'Log cardio from the Workouts tab',
+        );
+        expect(find.byType(CardioScreen), findsNothing);
+        final rows = await sessions(tester);
+        expect(rows, hasLength(2));
+        expect(rows.last.activityCode, '12050');
+        expect(
+          rows.last.kcalEstimated,
+          closeTo(9.3 * lbToKg(181.8) * 0.5, 1e-9),
+        );
+      });
     });
+  }
 
-    h.appTest('from Home, iPhone: a tap on Distance instead of Next is still '
-        '3 counted taps', (tester) async {
-      await seed(tester);
-      final pushes = _Pushes();
-      await h.openApp(tester, observers: [pushes]);
-      final taps = TapCounter(tester);
-
-      await taps.tap(homeCardio()); // tap 1
-      await waitForScreen(tester);
-      final opened = pushes.count;
-      await typeAndSave(tester, taps, next: false);
-
-      taps.expectCount(3, flow: 'Log a cardio session, iPhone');
-      expect(pushes.count, opened, reason: 'nothing after the screen opened');
-      await expectSaved(tester);
-    });
-
-    h.appTest('from the Workouts tab: Log cardio, then the same, is 3 '
-        'counted taps', (tester) async {
-      await seed(tester);
-      final pushes = _Pushes();
-      await h.openApp(tester, observers: [pushes]);
-      await h.openWorkoutsTab(tester); // not counted: the start is this tab
-      final log = find.widgetWithText(OutlinedButton, S.logCardio);
-      final box = tester.getRect(log);
-      expect(box.top >= 0 && box.bottom <= 800, isTrue, reason: '$box');
-      final taps = TapCounter(tester);
-
-      await taps.tap(log); // tap 1
-      await waitForScreen(tester);
-      final opened = pushes.count;
-      await typeAndSave(tester, taps, next: true);
-
-      taps.expectCount(3, flow: 'Log cardio from the Workouts tab');
-      expect(pushes.count, opened, reason: 'nothing after the screen opened');
-      expect(find.byType(CardioScreen), findsNothing);
-      final rows = await sessions(tester);
-      expect(rows, hasLength(2));
-      expect(rows.last.activityCode, '12050');
-      expect(rows.last.kcalEstimated, closeTo(9.3 * lbToKg(181.8) * 0.5, 1e-9));
-    });
-
-    h.appTest('first use, with no recent activity: the extra taps are '
-        'counted and reported, not a target', (tester) async {
+  group('target 6, first use', () {
+    h.appTest('with no recent activity: the taps are counted and reported, '
+        'and today it is 5', (tester) async {
       await seed(tester, recent: false);
       await h.openApp(tester);
       final taps = TapCounter(tester);
@@ -220,18 +300,18 @@ void main() {
       await settle(tester);
       await taps.tap(find.byKey(const ValueKey('activity-12050'))); // 3
       await settle(tester);
-      // The search closed. Duration does not have the cursor again.
-      await taps.tap(duration()); // 4
+      // The search closed and Duration has the cursor again.
       await taps.type(duration(), '30');
-      await taps.keyboardAction(TextInputAction.next); // 5
+      await taps.keyboardAction(TextInputAction.next); // 4
       await tester.pump();
       await taps.type(distance(), '3.1');
-      await taps.tap(saveButton()); // 6
+      await taps.tap(saveButton()); // 5
       await settle(tester);
       await tester.pump(const Duration(milliseconds: 500));
 
       // ignore: avoid_print
       print('speed target 6, first use: ${taps.count} counted taps');
+      expect(taps.count, 5, reason: 'first use is reported, not a target');
       expect(find.byType(CardioScreen), findsNothing);
       final rows = await sessions(tester);
       expect(rows.single.activityCode, '12050');

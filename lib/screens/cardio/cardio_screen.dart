@@ -177,6 +177,7 @@ class _CardioScreenState extends State<CardioScreen>
   MetActivity? _entryPick;
 
   final _duration = TextEditingController();
+  final _durationFocus = FocusNode();
   final _distance = TextEditingController();
   final _heart = TextEditingController();
   final _kcal = TextEditingController();
@@ -194,6 +195,11 @@ class _CardioScreenState extends State<CardioScreen>
   _Shown? _shown;
   var _seq = 0;
 
+  /// A new session keeps Duration at the top of the list while Duration has the
+  /// cursor, so Distance is in view below it. It ends when the user scrolls the
+  /// list (or the cursor goes to another field).
+  var _pinDuration = false;
+
   var _saving = false;
   var _failed = false;
   var _deleteFailed = false;
@@ -208,6 +214,8 @@ class _CardioScreenState extends State<CardioScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _pinDuration = !_editing;
+    _durationFocus.addListener(_durationFocusChanged);
   }
 
   @override
@@ -226,12 +234,17 @@ class _CardioScreenState extends State<CardioScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _release(widget.token);
+    _durationFocus.dispose();
     _duration.dispose();
     _distance.dispose();
     _heart.dispose();
     _kcal.dispose();
     super.dispose();
   }
+
+  /// The keyboard came up or went away, or changed its height.
+  @override
+  void didChangeMetrics() => _keepDurationAtTop();
 
   /// A screen left open while the phone was away would keep the old time.
   @override
@@ -285,6 +298,7 @@ class _CardioScreenState extends State<CardioScreen>
         }
       }
     });
+    _keepDurationAtTop();
     _refresh();
   }
 
@@ -467,15 +481,42 @@ class _CardioScreenState extends State<CardioScreen>
       _shown = shown;
       _previewFailed = false;
     });
+    // The matched line above Duration may have appeared or changed.
+    _keepDurationAtTop();
   }
 
   /// A stored duration like "0.4" is replaced whole by what is typed next, as
-  /// the field takes digits only and "0.4" plus a 5 would read "045".
+  /// the field takes digits only and "0.4" plus a 5 would read "045". Done
+  /// when the field is tapped and when it gains focus any other way.
   void _selectShortDuration() {
     final t = _duration.text;
     if (t == _initDuration && t.contains('.')) {
       _duration.selection = TextSelection(baseOffset: 0, extentOffset: t.length);
     }
+  }
+
+  void _durationFocusChanged() {
+    if (!_durationFocus.hasFocus) return;
+    _selectShortDuration();
+    _keepDurationAtTop();
+  }
+
+  /// On a small phone the rows above Duration are tall and the keyboard takes
+  /// the rest, so Distance would sit under the bar. While the keyboard is up
+  /// and Duration has the cursor on a new session, and until the user scrolls,
+  /// Duration is kept at the top of the list (no animation, so the list does
+  /// not ignore a touch). Run when the keyboard's height changes and when the
+  /// list of activities or the matched line has appeared. With no keyboard the
+  /// list is left alone, so the chips and the matched line stay in view.
+  void _keepDurationAtTop() {
+    if (!_pinDuration || !_durationFocus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final field = _durationFocus.context;
+      if (!mounted || !_pinDuration || field == null) return;
+      if (!_durationFocus.hasFocus) return;
+      if (View.of(context).viewInsets.bottom <= 0) return;
+      Scrollable.ensureVisible(field, alignment: 0);
+    });
   }
 
   void _changed() {
@@ -526,6 +567,8 @@ class _CardioScreenState extends State<CardioScreen>
       final a = await showActivitySearch(context, table);
       if (a != null && mounted) {
         _pick(a, asEntry: table.groupOf(a.code) != null);
+        // The search took the cursor: on a new session, Duration is next.
+        if (!_editing && _duration.text.isEmpty) _durationFocus.requestFocus();
       }
     } finally {
       _asking = false;
@@ -868,6 +911,7 @@ class _CardioScreenState extends State<CardioScreen>
     }) {
       final input = TextField(
           controller: c,
+          focusNode: c == _duration ? _durationFocus : null,
           autofocus: focus,
           enabled: !_saving,
           keyboardType: TextInputType.numberWithOptions(decimal: decimal),
@@ -909,7 +953,7 @@ class _CardioScreenState extends State<CardioScreen>
       );
     }
 
-    final body = ListView(
+    final list = ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       children: [
         if (source != null)
@@ -992,6 +1036,14 @@ class _CardioScreenState extends State<CardioScreen>
         if (_deleteFailed) _message(S.cardioDeleteFailed, theme),
         if (_gone) _message(S.cardioGone, theme),
       ],
+    );
+    // A drag of the list by the user is theirs: the list is left where it is.
+    final body = NotificationListener<ScrollStartNotification>(
+      onNotification: (n) {
+        if (n.dragDetails != null) _pinDuration = false;
+        return false;
+      },
+      child: list,
     );
 
     final bar = Material(

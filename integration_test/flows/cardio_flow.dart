@@ -19,16 +19,19 @@
 //
 // The steps: Home > Cardio > Other... > search "running 10 min/mile" > pick
 // the first row (Running, 6-6.3 mph) > Duration 30 > Distance 3.1 > Save >
-// Home lists the session under Exercise. Then Cardio again: Running is
-// picked, Duration has the cursor; type 20, Save: 2 counted taps. Then both
+// Home lists the session under Exercise. Then Cardio again, the target path:
+// Running is picked and Duration has the cursor; type 30, tap Distance, type
+// the distance, Save: 3 counted taps (Cardio, Distance, Save). Then both
 // sessions are deleted through the screen's menu (Undo is not used), and the
 // flow ends on Home.
 //
-// The two counted target taps (Cardio and Save) never scroll in code: they
-// are in view or the flow fails.
+// The counted target taps of that second session (Cardio, Distance and Save)
+// never scroll in code: they are in view or the flow fails. The distance is
+// typed in the user's unit (miles or kilometers, as the database says).
 
 import 'package:daybook/data/database.dart';
 import 'package:daybook/data/goal_data.dart';
+import 'package:daybook/data/settings_data.dart';
 import 'package:daybook/screens/cardio/cardio_screen.dart';
 import 'package:daybook/strings.dart';
 import 'package:daybook/util/units.dart';
@@ -80,8 +83,8 @@ Future<CardioSession> _newRow(
   return found.single;
 }
 
-/// Waits for the cardio screen to be open and loaded (its chips show), and
-/// for Duration to have the cursor.
+/// Waits for the cardio screen to be open and loaded (its chips show). It
+/// does not wait for the cursor: see [_waitForCursor].
 Future<void> _waitForScreen(WidgetTester tester) async {
   await waitForWidget(
     tester,
@@ -94,27 +97,26 @@ Future<void> _waitForCursor(WidgetTester tester, Finder field) async {
   await waitFor(tester, () => _hasCursor(tester, field), 'the cursor');
 }
 
-/// Brings the Exercise section of Home into view (its header is built
-/// whether or not the rows have loaded), then waits for the row of [id].
+/// Moves Home's list (see [scrollHomeForChecks]) until the Exercise header can
+/// be seen, then waits for the row of [id], which is built once its data has
+/// loaded.
 Future<Finder> _exerciseRow(WidgetTester tester, int id) async {
-  final header = find.text(S.homeExercise);
-  // Home's list builds only what is near the screen. A person scrolls to the
-  // Exercise section; this moves the list the same way (not a counted tap, and
-  // not one of the two target taps).
-  final home = tester.state<ScrollableState>(find.byType(Scrollable).first);
-  for (var i = 0; i < 30 && header.evaluate().isEmpty; i++) {
-    final p = home.position;
-    p.jumpTo((p.pixels + 200).clamp(p.minScrollExtent, p.maxScrollExtent));
-    await tester.pump(const Duration(milliseconds: 100));
-  }
+  await scrollHomeForChecks(tester, find.text(S.homeExercise));
   final row = find.byKey(ValueKey('cardio-$id'));
   await waitForWidget(tester, row, 'the session under Exercise');
   return row;
 }
 
+/// The distance to type in the user's unit, and what it is in meters.
+(String, double) _distanceFor(UnitSystem units) => units == UnitSystem.imperial
+    ? ('3.1', milesToMeters(3.1))
+    : ('5', kmToMeters(5));
+
 Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
   keyboardHeight = keyboard;
   final db = appDatabase(tester);
+  final units = (await tester.runAsync(db.getUnits))!;
+  final (typed, meters) = _distanceFor(units);
   final before = {for (final r in await _allRows(tester, db)) r.id};
   final known = {...before};
   var taps = TapCounter(tester);
@@ -157,7 +159,7 @@ Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
     await taps.type(_duration(), '30');
     await flowTap(tester, taps, _distance());
     await tester.pump();
-    await taps.type(_distance(), '3.1');
+    await taps.type(_distance(), typed);
     await tester.pump(const Duration(milliseconds: 300));
     await tapInView(tester, taps, find.widgetWithText(FilledButton, S.save));
     await setKeyboard(tester, up: false);
@@ -170,7 +172,7 @@ Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
     expect(first.activityName, 'Running');
     expect(first.activityCode, _pickCode);
     expect(first.durationSeconds, 1800);
-    expect(first.distanceMeters, closeTo(milesToMeters(3.1), 1e-9));
+    expect(first.distanceMeters, closeTo(meters, 1e-9));
     // The estimate is there when the app finds a weigh-in for the day.
     final weight = await tester.runAsync(
       () => db.weightOnOrBefore(first.localDate),
@@ -184,12 +186,13 @@ Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
     // Home lists it under Exercise.
     await _exerciseRow(tester, first.id);
 
-    // Cardio again: Running is picked and Duration has the cursor. Type 20,
-    // Save: 2 counted taps.
+    // Cardio again, the target path: Running is picked and Duration has the
+    // cursor. Type 30, tap Distance, type the distance, Save: 3 counted taps.
     taps = TapCounter(tester);
-    await tapInView(tester, taps, _homeCardio());
+    await tapInView(tester, taps, _homeCardio()); // 1
     await _waitForScreen(tester);
-    await setKeyboard(tester, up: true);
+    // Looked at before the keyboard is up: with it, the list is scrolled so
+    // that Duration is at the top and the chips are above the view.
     expect(
       tester
           .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Running'))
@@ -197,12 +200,16 @@ Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
       isTrue,
       reason: 'the last activity is picked',
     );
+    await setKeyboard(tester, up: true);
     await _waitForCursor(tester, _duration());
-    await taps.type(_duration(), '20');
+    await taps.type(_duration(), '30');
+    await tapInView(tester, taps, _distance()); // 2, no scroll
+    await tester.pump();
+    await taps.type(_distance(), typed);
     await tester.pump(const Duration(milliseconds: 300));
-    await tapInView(tester, taps, find.widgetWithText(FilledButton, S.save));
+    await tapInView(tester, taps, find.widgetWithText(FilledButton, S.save)); // 3
     await setKeyboard(tester, up: false);
-    taps.expectCount(2, flow: 'Log cardio again');
+    taps.expectCount(3, flow: 'Log cardio again');
     final second = await _newRow(tester, db, known);
     await waitUntilGone(
       tester,
@@ -210,8 +217,8 @@ Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
       'the cardio screen to close',
     );
     expect(second.activityName, 'Running');
-    expect(second.durationSeconds, 1200);
-    expect(second.distanceMeters, isNull);
+    expect(second.durationSeconds, 1800);
+    expect(second.distanceMeters, closeTo(meters, 1e-9));
     known.add(second.id);
 
     // Delete both through the menu of the open session (no Undo).

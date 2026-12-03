@@ -4,7 +4,6 @@
 import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
-import 'package:daybook/app_scope.dart';
 import 'package:daybook/clock.dart';
 import 'package:daybook/data/cardio_data.dart';
 import 'package:daybook/data/database.dart';
@@ -21,7 +20,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../speed/tap_counter.dart';
+import '../../integration_test/flows/flow_helpers.dart' show hits;
 import 'workouts_harness.dart';
 
 // The cardio screen (task 5.3, cardio.html frames 1 to 4), opened from Home,
@@ -78,6 +77,10 @@ class _HoldWeights extends QueryInterceptor {
   /// Every read of the table fails.
   var fail = false;
 
+  /// What a failed read throws: a StateError says a session is gone (an edit's
+  /// preview reads it so), any other error is an unreadable database.
+  var failWithStateError = true;
+
   @override
   Future<List<Map<String, Object?>>> runSelect(
     QueryExecutor executor,
@@ -86,17 +89,12 @@ class _HoldWeights extends QueryInterceptor {
   ) async {
     if (statement.contains(table)) {
       if (queue.isNotEmpty) await queue.removeAt(0).future;
-      if (fail) throw StateError('unreadable');
+      if (fail) {
+        throw failWithStateError ? StateError('unreadable') : Exception('unreadable');
+      }
     }
     return super.runSelect(executor, statement, args);
   }
-}
-
-class _Pushes extends NavigatorObserver {
-  var count = 0;
-
-  @override
-  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => count++;
 }
 
 void main() {
@@ -188,7 +186,10 @@ void main() {
   // line) the entry.
   Finder changeTime() => find.widgetWithText(TextButton, 'Change').first;
   Finder changeEntry() => find.widgetWithText(TextButton, 'Change').last;
-  Finder logCardio() => find.widgetWithText(OutlinedButton, S.logCardio);
+  Finder logCardio() => find.ancestor(
+    of: find.text(S.logCardio),
+    matching: find.bySubtype<ButtonStyleButton>(),
+  );
 
   /// Taps Log cardio on the Workouts tab and waits for the screen to load.
   Future<void> openLogCardio(WidgetTester tester) async {
@@ -485,6 +486,46 @@ void main() {
 
     await openCardio(tester);
     expect(find.widgetWithText(ChoiceChip, pick.description), findsOneWidget);
+  });
+
+  h.appTest('after a pick from Other... on a new session with Duration '
+      'empty, Duration has the cursor again; not when something is typed '
+      'there', (tester) async {
+    await weigh(tester);
+    await openApp(tester);
+    await openCardio(tester);
+    expect(focused(tester, 'Duration'), isTrue);
+    // The keyboard was put away, so the cursor is nowhere.
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(focused(tester, 'Duration'), isFalse);
+
+    Future<void> pickRowing() async {
+      await tester.tap(find.widgetWithText(ActionChip, 'Other...'));
+      await settle(tester);
+      await tester.enterText(
+        find.widgetWithText(TextField, S.cardioSearchHint),
+        'rowing',
+      );
+      await settle(tester);
+      final pick = table
+          .search('rowing')
+          .firstWhere((a) => table.groupOf(a.code) == null);
+      await tester.tap(find.byKey(ValueKey('activity-${pick.code}')));
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await pickRowing();
+    expect(find.text(S.cardioSearchTitle), findsNothing);
+    expect(focused(tester, 'Duration'), isTrue);
+
+    // With a number already typed, the cursor is not taken back.
+    await tester.enterText(field('Duration'), '20');
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    await pickRowing();
+    expect(focused(tester, 'Duration'), isFalse);
   });
 
   h.appTest('with no weigh-in there is no estimate, and the user\'s own '
@@ -1253,8 +1294,9 @@ void main() {
     expect(find.text('157 kcal estimate'), findsOneWidget);
   });
 
-  h.appTest('a preview that cannot be read says so in the bar, and the '
-      'number the user types is still used', (tester) async {
+  h.appTest('a preview that cannot be read says "Could not work out the '
+      'estimate." and Save stays on, and the number the user types is still '
+      'used', (tester) async {
     final reads = _HoldWeights();
     h.db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     await weigh(tester);
@@ -1263,16 +1305,32 @@ void main() {
     await openCardio(tester);
     reads.fail = true;
     await type(tester, 'Duration', '30');
-    expect(find.text(S.cardioPreviewFailed), findsOneWidget);
+    expect(find.text('Could not work out the estimate.'), findsOneWidget);
     expect(find.textContaining('kcal estimate'), findsNothing);
     // Save stays on, and the user's own number wins over the failed estimate.
+    expect(tester.widget<FilledButton>(saveButton()).onPressed, isNotNull);
     await type(tester, 'Calories (own number)', '300');
-    expect(find.text(S.cardioPreviewFailed), findsNothing);
+    expect(find.text('Could not work out the estimate.'), findsNothing);
     expect(find.text('300 kcal your number'), findsOneWidget);
     expect(tester.widget<FilledButton>(saveButton()).onPressed, isNotNull);
     reads.fail = false;
     await type(tester, 'Duration', '31');
-    expect(find.text(S.cardioPreviewFailed), findsNothing);
+    expect(find.text('Could not work out the estimate.'), findsNothing);
+  });
+
+  h.appTest('on an edit a preview that cannot be read says "Could not work '
+      'out the estimate." and Save stays on', (tester) async {
+    final reads = _HoldWeights()..failWithStateError = false;
+    h.db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+    await weigh(tester);
+    final s = await seed(tester, input());
+    await openApp(tester);
+    await openRow(tester, s.id);
+    reads.fail = true;
+    await type(tester, 'Duration', '31');
+    expect(find.text('Could not work out the estimate.'), findsOneWidget);
+    expect(find.text(S.cardioGone), findsNothing);
+    expect(tester.widget<FilledButton>(saveButton()).onPressed, isNotNull);
   });
 
   // The bug of commit 4f5bc51 as a person meets it: typing before the list of
@@ -1460,6 +1518,58 @@ void main() {
     expect(c.text, '5');
     await save(tester);
     expect((await sessions(tester)).single.durationSeconds, 300);
+  });
+
+  // The same without a finger: a screen reader or a hardware keyboard moves
+  // focus to the field, and what is typed next still replaces the text.
+  h.appTest('a short duration is selected when the field gains focus without '
+      'a tap, so what is typed is what is used', (tester) async {
+    await weigh(tester);
+    final s = await seed(
+      tester,
+      const CardioInput(activityCode: running, durationSeconds: 25),
+    );
+    await openApp(tester);
+    await openRow(tester, s.id);
+    final c = tester.widget<TextField>(field('Duration')).controller!;
+    final node = tester
+        .widget<EditableText>(
+          find.descendant(of: field('Duration'), matching: find.byType(EditableText)),
+        )
+        .focusNode;
+    expect(node.hasFocus, isFalse);
+    node.requestFocus();
+    await tester.pump();
+    expect(c.text, '0.4');
+    expect(c.selection, const TextSelection(baseOffset: 0, extentOffset: 3));
+    // What the phone sends when 5 is typed over the selection.
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '5',
+        selection: TextSelection.collapsed(offset: 1),
+      ),
+    );
+    await settle(tester);
+    expect(c.text, '5');
+    await save(tester);
+    expect((await sessions(tester)).single.durationSeconds, 300);
+  });
+
+  h.appTest('tapping a short duration and changing nothing saves the stored '
+      'seconds', (tester) async {
+    await weigh(tester);
+    final s = await seed(
+      tester,
+      const CardioInput(activityCode: running, durationSeconds: 25),
+    );
+    await openApp(tester);
+    await openRow(tester, s.id);
+    await tester.tap(field('Duration'));
+    await tester.pump();
+    expect(tester.widget<TextField>(field('Duration')).controller!.text, '0.4');
+    expect(find.text(S.cardioDurationBad), findsNothing);
+    await save(tester);
+    expect((await sessions(tester)).single.durationSeconds, 25);
   });
 
   // A13
@@ -1751,97 +1861,93 @@ void main() {
     expect(find.byType(CardioScreen), findsOneWidget);
   });
 
-  h.appTest('Log cardio does not push the Start again rows out of view at '
-      '320 x 568 (speed target 4)', (tester) async {
+  // A small phone with the keyboard up: the list above Duration is tall, so
+  // the screen puts Duration at the top of the list (and Distance below it).
+  Finder cardioListView() => find.descendant(
+    of: find.byType(CardioScreen),
+    matching: find.byType(ListView),
+  );
+
+  // The list is the first Scrollable under the screen (a text field has its
+  // own inside).
+  ScrollableState cardioList(WidgetTester tester) =>
+      tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byType(CardioScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+
+  h.appTest('a new session at 320 x 568 with the keyboard up scrolls Duration '
+      'to the top of the list, and leaves the list alone after the user '
+      'scrolls', (tester) async {
+    await weigh(tester);
+    await seed(tester, input());
+    await openApp(tester, size: const Size(320, 568));
+    await tester.tap(bar('Cardio'));
+    await settle(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    addTearDown(tester.view.resetViewInsets);
+    await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    final list = cardioList(tester);
+    final listTop = tester.getRect(cardioListView()).top;
+    expect(list.position.pixels, greaterThan(0), reason: 'scrolled');
+    expect(
+      tester.getRect(field('Duration')).top - listTop,
+      lessThan(1),
+      reason: 'Duration is at the top of the list',
+    );
+    expect(hits(tester, field('Distance (optional)')), isTrue);
+
+    // The user scrolls back up; a change of the keyboard's height does not
+    // pull the list down again.
+    await tester.drag(cardioListView(), const Offset(0, 400));
+    await settle(tester);
+    expect(list.position.pixels, 0);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await settle(tester);
+    expect(list.position.pixels, 0);
+  });
+
+  h.appTest('an edit at 320 x 568 with the keyboard up is not scrolled by '
+      'the screen', (tester) async {
+    await weigh(tester);
+    final s = await seed(tester, input());
+    await openApp(tester, size: const Size(320, 568));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    addTearDown(tester.view.resetViewInsets);
+    // Home's rows may be below the fold here: open the edit from the code.
+    final context = tester.element(find.byType(Scaffold).first);
+    unawaited(openCardioScreen(context, editing: s));
+    await settle(tester);
+    await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
+    await settle(tester);
+    expect(find.byType(CardioScreen), findsOneWidget);
+    expect(cardioList(tester).position.pixels, 0);
+  });
+
+  h.appTest('at 320 x 568 with routines, Log cardio is in view without a '
+      'scroll and the first Start is still in view (speed target 4)', (
+    tester,
+  ) async {
     await h.seedSample(tester);
     await h.openApp(tester, size: const Size(320, 568));
     await h.openWorkoutsTab(tester);
     expect(find.text('Start again'), findsOneWidget);
-    final box = tester.getRect(
+    final log = tester.getRect(logCardio());
+    expect(log.top >= 0 && log.bottom <= 568, isTrue, reason: '$log');
+    expect(hits(tester, logCardio()), isTrue, reason: 'a touch reaches it');
+    final start = tester.getRect(
       find.widgetWithText(FilledButton, 'Start').first,
     );
-    expect(box.top >= 0 && box.bottom <= 568, isTrue, reason: '$box');
-    // Where Log cardio is built already, it is below the Start row.
-    if (logCardio().evaluate().isNotEmpty) {
-      expect(tester.getRect(logCardio()).top, greaterThanOrEqualTo(box.bottom));
-    }
-    // The button is on the tab, below the routines: the list builds only what
-    // is near the screen, so scroll down to it.
-    await tester.scrollUntilVisible(
-      logCardio(),
-      200,
-      scrollable: find.byType(Scrollable).first,
+    expect(start.top >= 0 && start.bottom <= 568, isTrue, reason: '$start');
+    expect(
+      hits(tester, find.widgetWithText(FilledButton, 'Start').first),
+      isTrue,
     );
-    expect(logCardio(), findsOneWidget);
-  });
-
-  // The speed target: one screen, three counted taps, no second route.
-
-  testWidgets('speed target 6: open, Next, Save are 3 counted taps, and no '
-      'route is pushed after the screen opens', (tester) async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(milliseconds: 10));
-      await tester.runAsync(db.close);
-    });
-    table = (await tester.runAsync(MetTable.load))!;
-    await tester.runAsync(() async {
-      await db.saveWeight(181.8, imp, at('2026-11-09', 7, 0));
-      await db.saveCardio(table, input(), at('2026-11-12', 12, 0));
-    });
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final pushes = _Pushes();
-    await tester.pumpWidget(
-      AppScope(
-        db: db,
-        clock: () => at('2026-11-12', 17, 29),
-        foodsPath: Future.value(''),
-        child: MaterialApp(
-          navigatorObservers: [pushes],
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: Center(
-                child: FilledButton(
-                  onPressed: () => openCardioScreen(context),
-                  child: const Text('Cardio'),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await settle(tester);
-    final before = pushes.count;
-    final taps = TapCounter(tester);
-
-    await taps.tap(find.widgetWithText(FilledButton, 'Cardio')); // tap 1
-    await settle(tester);
-    expect(pushes.count, before + 1); // the screen itself
-    final opened = pushes.count;
-    expect(focused(tester, 'Duration'), isTrue);
-
-    await taps.type(field('Duration'), '30');
-    await taps.keyboardAction(TextInputAction.next); // tap 2
-    await tester.pump();
-    expect(focused(tester, 'Distance (optional)'), isTrue);
-    await taps.type(field('Distance (optional)'), '3.1');
-    await settle(tester);
-    await taps.tap(saveButton()); // tap 3
-    await settle(tester);
-    await tester.pump(const Duration(milliseconds: 500));
-
-    taps.expectCount(3, flow: 'Log a cardio session');
-    expect(pushes.count, opened, reason: 'nothing after the screen opened');
-    expect(find.byType(CardioScreen), findsNothing);
-    final rows = await tester.runAsync(
-      () => db.select(db.cardioSessions).get(),
-    );
-    expect(rows, hasLength(2));
-    expect(rows!.last.kcalEstimated, closeTo(383.45, 0.01));
-    expect(rows.last.activityCode, '12050');
   });
 }

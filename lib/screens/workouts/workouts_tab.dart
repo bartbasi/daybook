@@ -394,34 +394,45 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
     // A workout from today stops every start: only "Return to workout" is
     // offered. One left from an earlier day does not (a start finishes it).
     final blocked = running != null && running.workout.localDate == today;
-    final cardioButton = OutlinedButton(
-      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-      onPressed: _openCardio,
-      child: const Text(S.logCardio),
-    );
     return ListView(
       controller: _scroll,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       children: [
+        // Log cardio is in the top row, so it is in view whatever is below
+        // and pushes no row down. On a narrow phone the buttons wrap under the
+        // title.
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Row(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    S.workoutsTitle,
-                    style: theme.textTheme.headlineSmall,
-                  ),
+              Semantics(
+                header: true,
+                child: Text(
+                  S.workoutsTitle,
+                  style: theme.textTheme.headlineSmall,
                 ),
               ),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: _openList,
-                child: const Text(S.exercisesButton),
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: _openCardio,
+                    child: const Text(S.logCardio),
+                  ),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: _openList,
+                    child: const Text(S.exercisesButton),
+                  ),
+                ],
               ),
             ],
           ),
@@ -492,16 +503,10 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
                       _start((db, now) => db.startEmptyWorkout(now)),
                   child: const Text(S.emptyWorkout),
                 ),
-                cardioButton,
               ],
             ),
           ),
-        ] else
-          // Cardio does not depend on a workout, so it stays when one runs.
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Wrap(children: [cardioButton]),
-          ),
+        ],
         _Weekly(volume: volume, failed: _libraryFailed, onOpen: _openWeekly),
         const SizedBox(height: 16),
       ],

@@ -103,13 +103,21 @@ void main() {
     final direct = RegExp(
       r'tester\s*\.\s*(tap\w*|longPress\w*|drag\w*|fling\w*|timedDrag\w*|'
       r'scrollUntilVisible|startGesture|createGesture|press|sendKey\w*|'
-      r'showKeyboard|enterText)|testTextInput',
+      r'showKeyboard|enterText)|testTextInput|\.jumpTo\(|\.animateTo\(',
+    );
+    // The one scroll in code a flow may have: this helper in flow_helpers.dart
+    // (see its comment). It is removed by name before the check, so it cannot
+    // be used to hide another.
+    final allowed = RegExp(
+      r'^Future<void> scrollHomeForChecks\([^)]*\) async \{[\s\S]*?^\}',
+      multiLine: true,
     );
     for (final file in flows) {
       // The whole file, comments removed and whitespace collapsed, so a call
       // split across lines is still found.
       final code = file
           .readAsStringSync()
+          .replaceAll(allowed, ' ')
           .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ')
           .replaceAll(RegExp(r'(^|\s)//[^\n]*'), ' ')
           .replaceAll(RegExp(r'\s+'), ' ');

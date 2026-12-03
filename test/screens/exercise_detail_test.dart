@@ -5,8 +5,6 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:daybook/data/database.dart';
 
-import 'dart:async';
-
 import 'package:daybook/data/exercise_library.dart';
 import 'package:daybook/data/settings_data.dart';
 import 'package:daybook/data/workout_data.dart';
@@ -316,7 +314,7 @@ void main() {
 
   h.appTest("while the exercise list loads the title is the stored name, and "
       "then the list's own", (tester) async {
-    final reads = ExerciseReads()..hold = Completer<void>();
+    final reads = ExerciseReads()..hold = h.gate();
     await detailFromWorkout(tester, reads, stored: 'Old name');
     expect(find.widgetWithText(AppBar, 'Old name'), findsOneWidget);
     expect(find.text('The exercise list could not be read.'), findsNothing);
@@ -350,7 +348,7 @@ void main() {
   h.appTest('when the exercise list cannot be read the screen says that, '
       'not that the exercise is gone', (tester) async {
     final reads = ExerciseReads()
-      ..hold = Completer<void>()
+      ..hold = h.gate()
       ..fail = true;
     await detailFromWorkout(tester, reads, stored: 'Old name');
     reads.hold!.complete();

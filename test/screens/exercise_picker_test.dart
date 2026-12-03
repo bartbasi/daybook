@@ -407,7 +407,7 @@ void main() {
 
   h.appTest('the picker says the list is loading while it is read, then '
       'shows it', (tester) async {
-    final reads = ExerciseReads()..hold = Completer<void>();
+    final reads = ExerciseReads()..hold = h.gate();
     await openPickWith(tester, reads);
     expect(find.text('Loading the exercise list.'), findsOneWidget);
     expect(find.text('Add'), findsNothing);
@@ -432,7 +432,7 @@ void main() {
   h.appTest('recent exercises show before the library has loaded', (
     tester,
   ) async {
-    final reads = ExerciseReads()..hold = Completer<void>();
+    final reads = ExerciseReads()..hold = h.gate();
     h.db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     await h.real(
       tester,

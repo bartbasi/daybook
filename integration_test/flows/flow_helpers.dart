@@ -6,6 +6,7 @@
 // simulated keyboard of a run without a device. Moved out of workout_flow.dart
 // without changing what they do.
 
+import 'package:flutter/widgets.dart' show ScrollableState, Scrollable;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/speed/tap_counter.dart';
@@ -109,6 +110,23 @@ Future<void> pumpSome(WidgetTester tester) async {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 25)),
     );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// The one scroll a flow may do in code: Home's list is moved down, in steps,
+/// until [header] can be SEEN (the list builds only what is near the screen,
+/// so a header is built before it can be reached). It is used only to look at
+/// rows and to delete them, after every counted target tap of the flow, and
+/// never before one. The rule test in test/speed/weight_speed_test.dart forbids
+/// every other jumpTo and animateTo under integration_test/flows, and allows
+/// this function by its name.
+Future<void> scrollHomeForChecks(WidgetTester tester, Finder header) async {
+  final home = tester.state<ScrollableState>(find.byType(Scrollable).first);
+  for (var i = 0; i < 30; i++) {
+    if (header.evaluate().isNotEmpty && hits(tester, header)) return;
+    final p = home.position;
+    p.jumpTo((p.pixels + 200).clamp(p.minScrollExtent, p.maxScrollExtent));
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
