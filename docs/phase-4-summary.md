@@ -2,13 +2,22 @@
 
 Phase 4, the build, is finished apart from what is listed under "Not finished" and the checks that need your phones. The plan is in [phase-4-plan.md](phase-4-plan.md). Phase 5 has not been started: it waits for your approval.
 
-Three things need a decision from you before anything else: the steps permission (decision 129), the source rule for one Android library (decision 150), and the model rule in CLAUDE.md (its own section below).
+These need a decision from you before anything else:
+
+- The steps permission for health sync (decision 129).
+- The source rule for one Android library under GPL version 2 (decision 150).
+- The model rule in CLAUDE.md (its own section below).
+- NOTICE was changed without your asking, to list the wger exercise data (decision 77). Confirm or reword it.
+- 128 exercise descriptions are under CC BY-SA 3.0, which sits badly with App Store copy protection (decision 79). This needs an answer before any iPhone release.
+- The iPhone cannot be installed on yet (see "Not finished"). The signing workflow is written but unproven, and it needs your Apple Developer account steps in docs/ios-testflight.md.
+
+Worth knowing, further down: an import can bring back health records you deleted after the backup was made (decision 134); on a small phone a different cardio activity costs a scroll, and first use is 5 taps (decisions 137 and 138); at 320 by 568 with the largest text the 1-tap routine start needs a scroll (Known gaps); the file picker writes file names to Android's system log when something fails (Known gaps).
 
 ## Status
 
 | Step | State |
 |---|---|
-| 0 Changes to Phase 2 work | Done. Reviewed, pushed, CI green |
+| 0 Changes to Phase 2 work | Done. Reviewed, pushed, CI green on main at the time |
 | 1 Weight entry and widget | Done. Reviewed and pushed. Widgets and timings still need your phones |
 | 2 Food parser and meal entry | Done. Parser, food data layer, live re-parsing, the food entry screen, the correction sheet, the chips row, saved meals, barcode scanning, the food and recipe editors and the food speed tests are done, reviewed and pushed, and the temporary Data check screen is removed. Step 2 is complete |
 | 3 Goals and daily budget | Done. Reviewed and pushed: the budget math, the Goals screen, Other nutrients, Home's budget card and meters, "left today" on the food screen, and the budget scenario tests |
@@ -16,7 +25,7 @@ Three things need a decision from you before anything else: the steps permission
 | 5 Cardio | Done and reviewed. The MET table, the estimate, the cardio screen, Home's Exercise rows, the speed test and the device flow |
 | 6 Summaries | Done and reviewed. The data, the day view, top foods, the week, and the sample day test: the brief's breakfast and run give 1,266 eaten of 2,521 and 1,255 left on Home and on the Summary alike |
 | 7 Health sync | Done and reviewed. Reading weigh-ins and workouts, off by default, and its Settings section. Built on CI for Android and the iPhone simulator. Never run against a real health store: that needs your phones |
-| 8 About, settings, units | Done and reviewed. Settings (units, meal slots, export, import, health), About, the License page, and one test file that proves all six speed targets |
+| 8 About, settings, units | Done and reviewed. Settings (units, meal slots, export, import, health), About, the License page, and one test file that proves all six speed targets under flutter test (see "Not finished" for the device tests) |
 
 ## On your phone now
 
@@ -26,7 +35,7 @@ It was replaced again that evening with a build of commit 88fa76c, installed ove
 
 ## Before you install the Phase 4 build
 
-Uninstall the Phase 2 test build from your phone first, or clear its data. The database layout changed before any release (see the first decision below), and the old build's database is not migrated.
+Uninstall the Phase 2 test build from your phone first, or clear its data. The database layout changed before any release (see the first decision below), and the old build's database is not migrated. This matters only on a phone that still has the Phase 2 build. The Z Fold 5 does not: the layout has not changed since the build that is on it, and a new build installs over that one.
 
 ## Decisions made during the build
 
@@ -37,7 +46,7 @@ Each is the recommended option from the plan's open questions, or a small call m
 3. **Weigh-ins are listed by their saved day first**, then by time. After travel across time zones, sorting by clock time alone could show an earlier day's weigh-in as the latest.
 4. **The "Weight saved" message on Home is a bar above the buttons, with Undo for 10 seconds.** The usual pop-up message at the bottom of the screen would have covered the + Food, Weight and Cardio buttons.
 5. **A weigh-in cannot be given a time in the future.** The date picker already stopped at today; a time later today is refused too.
-6. **Four Android permissions that the widget library brings in are removed.** The home-screen widget package links Android's WorkManager, which adds wake lock, network state, run at boot and foreground service permissions. Daybook uses none of those features, so the app's manifest removes them. The app still declares only internet access (for barcode lookups) and one standard AndroidX permission.
+6. **Four Android permissions that the widget library brings in are removed.** The home-screen widget package links Android's WorkManager, which adds wake lock, network state, run at boot and foreground service permissions. Daybook uses none of those features, so the app's manifest removes them. At step 1 the app declared only internet access (for barcode lookups) and one standard AndroidX permission. The full list as built is under "Test and CI results".
 7. **The widget shows the date of the last weigh-in, not "Today".** For example "Thu, Nov 12, 7:02 am". The widget is only redrawn when the app runs, so "Today" would still be showing the next morning.
 8. **The widget's bottom line is always "Tap to log".** The wireframe had "Logged today. Tap to log again" after a weigh-in, which has the same stale-text problem.
 9. **The time shown on the weight sheet is the time saved.** That is the moment the sheet opened, or the moment the app last came back to the front with the sheet open, not the moment Save was tapped. A sheet opened at 11:59 pm and saved at 12:01 am stores the weigh-in at 11:59 pm on the day it showed. A sheet left open overnight and saved in the morning stores the morning.
@@ -65,7 +74,7 @@ Each is the recommended option from the plan's open questions, or a small call m
 31. **A saved meal cannot be saved with no items.** The editor says "Add at least one item." To get rid of one, use Delete in its menu, which has Undo.
 32. **The saved meal editor has its own copy of the typing code from the food entry screen** (about 250 lines) so that the reviewed food screen did not have to be taken apart. The reviewer checked the copy against the same rules. Sharing the code is a clean-up for later, not a behavior change.
 33. **A barcode already on your phone is used without asking Open Food Facts.** If the barcode belongs to a food you made, or to a product you scanned before, the scan uses that food and sends nothing. Any other barcode sends exactly one request. This works with no connection and sends less, but a product scanned before is not refreshed if Open Food Facts later corrects it. The plan said "exactly one request per scan"; this makes it "at most one". Say if a scan should always ask.
-34. **"Add it as your own food" after a barcode is not found comes with the food editor** (task 2.12). Until then the message says the product was not found and offers nothing more.
+34. **"Add it as your own food" after a barcode is not found comes with the food editor** (task 2.12, decision 51).
 35. **The scan screen has "Type the number instead"**, as the wireframe draws it, built as a number field with Look up and a way back to the camera. A typed number must be 8, 12, 13 or 14 digits and its last digit must check out, so a typo cannot pull up a different product.
 36. **Barcodes are kept in one form.** A US 12 digit barcode is stored with a leading 0 (its 13 digit form), and the short barcode on small US packages is expanded to its full form, so a scanned and a typed number are the same product.
 37. **Impossible values from Open Food Facts are dropped.** A negative value, more than 100 g of a nutrient in 100 g of food, or more than 900 kcal in 100 g is treated as not listed. A product with no usable calorie value counts as not found.
@@ -107,7 +116,7 @@ Each is the recommended option from the plan's open questions, or a small call m
 73. **"Replace exercise" works only before any of its sets are logged.** After that, add the new exercise instead, so logged work is never replaced.
 74. **The exercise list is 925 exercises from wger.de, with no images.** 967 had English text; 42 are left out: 38 template copies named "(Custom)", an importer leftover, a routine listed as an exercise, and two with Spanish names. The tool that builds the list names each rule, and assets/exercises/README.txt lists them.
 75. **Nine exercise descriptions are left out because wger's own record says the text came from a commercial site or magazine** (MuscleWiki, ExRx, bodybuilding.com, Real Simple, carinatum.com, Men's Fitness). CLAUDE.md says nothing is copied from commercial apps, and a wger user cannot license someone else's text. The exercises stay in the list with their names and muscles. Say if you would rather drop only the MuscleWiki one, which is the only one that names an app.
-76. **Credits follow wger's record.** 862 entries name an author as wger gives it (a name, a username, sometimes "wger.de"). 20 had an email address as author and say "wger.de contributor", as you decided. 43 have no author recorded anywhere and also say "wger.de contributor". The exercise screen will show the "Text by" line only where there is a description to credit.
+76. **Credits follow wger's record.** 862 entries name an author as wger gives it (a name, a username, sometimes "wger.de"). 20 had an email address as author and say "wger.de contributor", as you decided. 43 have no author recorded anywhere and also say "wger.de contributor". The exercise screen shows the "Text by" line only where there is a description to credit.
 77. **NOTICE now lists the wger data under "Third-party data"**, beside USDA and Open Food Facts: "Exercise data from the wger project (https://wger.de), by wger.de contributors, under the Creative Commons license set for each exercise (CC BY-SA 4.0, CC BY-SA 3.0 or CC0 1.0). It is in assets/exercises/, and the README.txt there lists the changes made." Without it, NOTICE's additional terms could be read as applying to that data, which the Creative Commons licenses do not allow. This is a change to NOTICE that you did not ask for: please confirm or reword it.
 78. **The About text for wger gains two things over what you approved**: "and CC0" in the license list, since 20 entries are CC0, and the sentence "Descriptions were changed from HTML to plain text.", because CC BY-SA asks us to say when we changed the material. docs/data-sources.md marks both for you.
 79. **128 exercises are under CC BY-SA 3.0, whose wording on "technological measures" sits badly with App Store copy protection.** Version 4.0 (777 entries) softens this. It is a known grey area that many apps on the App Store live with, wger's own among them. The choice is to accept it or to leave those 128 descriptions out of the iPhone build. Recommended: accept. This is not legal advice.
@@ -115,11 +124,11 @@ Each is the recommended option from the plan's open questions, or a small call m
 81. **A workout still running adds nothing to the day's budget**, also when you have typed your own calorie number on it. It counts once it is finished.
 82. **Starting a workout while one from an earlier day is still running finishes the old one first.** Its time still ends at its last logged set, so a forgotten Finish costs nothing. Without this, Thursday's sets would be logged into Monday's workout and Monday would get days of calories. A workout from earlier today still blocks a new start; "Return to workout" continues it. One edge: someone training across midnight who taps Start by mistake finds the earlier workout finished. Its logged sets are kept, but its planned sets that were not logged are dropped, and there is no way to continue it. An earlier version of this note said Resume brings it back; the reviewer showed that is wrong. Say if you would rather be asked first, or want a way to take the start back.
 83. **Removing a set or an exercise from a running workout offers Undo.** The frames show no Undo there, but the plan's rule is that every delete offers one, and a single stray tap could wipe logged sets. Undo puts the same sets back in their old place. It is refused in plain words if the workout was finished in between or the same exercise was added again.
-84. **"Empty workout" stays hidden until the exercise picker exists** (the next task), because until then it would start a workout nothing can be added to.
+84. **"Empty workout" was hidden until the exercise picker existed**, because until then it would have started a workout nothing could be added to. It is shown now.
 85. **On the finish screen, Change then Save without typing keeps the estimate.** Before a review fix it stored the estimate as "your number", which then stayed frozen if you resumed and logged more.
 86. **A workout left running from an earlier day shows "Started Mon 5:00 pm"** on its screen, with no running minute count.
 87. **Leaving the routine editor with unsaved changes takes two Backs.** The first Back keeps the editor open and says "Your changes are not saved. Tap Save, or go back again to leave without them." The second leaves. There is no popup. If you change something more after the warning, the next Back warns again. The saved meal and food editors do not guard Back at all today; say if they should follow this.
-88. **Each wger credit shows two addresses as plain text: the license and the exercise's page on wger.de.** Your 2026-11-08 decision asked for a link. The app cannot open links until the About screen is built (step 8), so for now the addresses can be selected and copied, and they become links then. The reviewer read both Creative Commons licenses as accepting a written address.
+88. **Each wger credit shows two addresses as plain text: the license and the exercise's page on wger.de.** Your 2026-11-08 decision asked for a link. Until step 8 the addresses could only be selected and copied. Since step 8 both are links that open the browser, with the address still shown. The reviewer read both Creative Commons licenses as accepting a written address.
 89. **An exercise of your own cannot have the same name as one already in the list.** Case, accents and extra spaces are ignored, so "bénch  press" is refused beside "Bench Press". Your own exercises cannot be edited or deleted yet; no frame shows that.
 90. **"Create as your own exercise" appears only once something is typed in the picker**, as the frame shows. Tapping a row in the picker opens the exercise's detail; Add is its own button.
 91. **The new exercise form lists muscles by wger's names**, and a few are Latin ("Obliquus externus abdominis", "Serratus anterior"). Say if you want plain names there.
@@ -131,13 +140,13 @@ Each is the recommended option from the plan's open questions, or a small call m
 97. **While Daybook is open, the end of a rest is the buzz in the app, not a notification.** On Android a notification that already arrived is removed at that moment; on iPhone it is not shown at all while the app is open. A notification that arrives late or is still waiting is removed when you come back to the app.
 98. **The notification says "Rest done" and nothing else.** No exercise, weight or reps. It does not come back after the phone restarts.
 99. **The notification's small icon is the app icon for now.** Android may draw it as a plain white shape in the status bar until there is a one-colour icon.
-100. **One Android build library has a license that is not a permissive one.** The notification plugin needs "core library desugaring", which adds Google's desugar_jdk_libs to the app. Its license is GPL version 2 with the Classpath Exception, read from the library's own published file. It may be combined with GPL version 3 code, and the License page in step 8 needs its notice. The other libraries the plugin adds are Apache-2.0, BSD and MIT, all recorded in docs/dependencies.md.
+100. **One Android build library has a license that is not a permissive one.** The notification plugin needs "core library desugaring", which adds Google's desugar_jdk_libs to the app. Its license is GPL version 2 with the Classpath Exception, read from the library's own published file. It may be combined with GPL version 3 code, and the License page shows its notice. Decision 150 adds the source rule. The other libraries the plugin adds are Apache-2.0, BSD and MIT, all recorded in docs/dependencies.md.
 101. **The Compendium table has 1,111 activities, not 1,114.** The plan took 1,114 from the Compendium's own figure. The PDF we build from and the website's 22 heading pages both list the same 1,111 codes. The reviewer checked every row of our file against the PDF by two independent readings and found no mismatch. As far as the reviewer could read the journal article, two of the three missing are Sports activities that neither the PDF nor the website lists, and the third looks like a counting slip in the article. Nothing was guessed or added. Your email to the Compendium team could ask which two Sports activities are meant.
 102. **Running, Walking and Bicycling pick a speed band only from the plain, level rows.** Running has 18, Walking 8 (level, firm surface) and Bicycling 6. Rows for uphill, downhill, treadmill, backpack, stroller, backward and Nordic walking keep their place in the "Other..." search but are never picked by pace. Two leisure cycling rows are left out because they sit inside the "under 10 mph" row: 5.5 mph (3.5 MET) and 9.4 mph (5.8 MET). So a 9.4 mph ride is estimated at 4.0 MET, not 5.8. Say if you want those two rows used when the pace matches them exactly.
 103. **A row that says "less than 10 mph" does not include 10.** A ride at exactly 10.0 mph uses the "10 to 11.9 mph" row (6.8 MET), not the "under 10" row (4.0). The same holds for walking at exactly 2.0 mph. This is how the Compendium's own rows meet.
 104. **The Workouts tab goes back to the top** when a workout's screen closes back to it and when you open the tab from another tab. Before this it kept its place, so after starting a routine from lower down, "Start again" was out of view the next time and the one tap target took a swipe. A side effect: if you scroll down, open a workout and back out, you lose your place in the list.
 105. **Editing a cardio session keeps its estimate unless you change the duration, the distance, the entry or the day.** Changing only your own calorie number, the heart rate or the time of day leaves the estimate as it was, even if a weigh-in was added or corrected since. One exception: a session saved with no estimate (no weigh-in yet) gets one the next time it is edited and saved. The screen shows exactly the number that will be stored.
-106. **When your pace falls between two speed bands, the nearest band is used and the screen will say so**: "Nearest to your pace, 6.5 mph." instead of "Your pace is in this band." The wording is mine.
+106. **When your pace falls between two speed bands, the nearest band is used and the screen says so**: "Nearest to your pace, 6.5 mph." instead of "Your pace is in this band." The wording is mine.
 107. **A hand-picked entry is kept on edit.** If you choose an entry with Change, a later edit of only the heart rate or calories keeps it. It is picked again by pace only when you change the duration or distance.
 108. **"Used last time" means the most recent session of that activity by start time**, sessions read from Health Connect or Apple Health included.
 109. **Cardio has no upper limits.** Duration and distance must be above 0 and a heart rate, when given, above 0. A typo of 300 minutes for 30 is accepted. Say if you want limits or a "that looks long" line.
@@ -146,7 +155,7 @@ Each is the recommended option from the plan's open questions, or a small call m
 112. **The matched line uses the Compendium's own words**, for example "Running, 6-6.3 mph (10 min/mile)", not the frame's "6 to 6.3 mph", so nothing is reworded.
 113. **Picking a running, walking or cycling row from the "Other..." search** picks that activity and keeps that row as your chosen entry, as if you had picked it with Change.
 114. **Editing a cardio session shows a message with no Undo.** Deleting one has Undo, and so does saving a new one.
-115. **"Log cardio" on the Workouts tab** sits under the routines, beside New routine and Empty workout, and stays there while a workout is running.
+115. **"Log cardio" on the Workouts tab** sits under the routines, beside New routine and Empty workout, and stays there while a workout is running. (Replaced by decision 139.)
 116. **On the Summary, a nutrient is "Over" only when the percent shown is above 100.** So a row never says "100%" and "Over" together. Home's meters decide from the grams shown ("70 of 70 g" is not over). The two screens can differ when a total is within one unit of its goal; each row agrees with itself.
 117. **Calories are not a row in the Summary's nutrient list.** They are in the card above it, which uses the same numbers as Home.
 118. **The week's "eaten of budget" sentence counts only days that have both food and a budget**, so it always adds up. The headline average is over every day with food. In a first week where goals start on Tuesday, Monday's food is in the average but not in the sentence.
@@ -154,7 +163,7 @@ Each is the recommended option from the plan's open questions, or a small call m
 120. **Days before your first saved goals have no nutrient goals at all**, not even the Daily Values. Say if the Daily Values should apply from the start.
 121. **In the week's top foods, a food you renamed during the week shows its latest name.**
 122. **The frame's iron "42% of 18" is a slip.** The sample day's iron is 7.4676 mg, which is 41%. The reviewer worked out every other number on that frame from the bundled food data and they are right.
-123. **Settings that describe this phone are never taken from a backup, and an import keeps this phone's own values for them.** Today that is the rest alert; the health sync switches join it. A backup made on a phone that allows notifications must not turn the alert on for a phone that never did.
+123. **Settings that describe this phone are never taken from a backup, and an import keeps this phone's own values for them.** They are the rest alert and the health sync switches (decision 134). A backup made on a phone that allows notifications must not turn the alert on for a phone that never did.
 124. **A backup is refused, and nothing is changed, when it holds values the app could not use**: a calorie goal that is not above zero, negative macros, a weigh-in outside the allowed range, negative calories or durations, ids that would stop later saves, no usable meal slot, or more than one workout still running.
 125. **Before the "Replace all data?" question, the backup is test-imported into a throwaway copy**, so a file that passes the check will import.
 126. **When you archive the meal slot that is the default from midnight, the next rule's slot takes over from midnight.**
@@ -187,12 +196,13 @@ Each is the recommended option from the plan's open questions, or a small call m
 153. **Export builds the backup in the background**, as import already did. On a heavy three-year diary the screen used to freeze for about 10 seconds; the longest pause is now under a tenth of a second on this computer. The file is the same, byte for byte.
 154. **A health read caught around an import throws away what it read**, so nothing from before the import is written into the imported data, and the import never waits for the health store.
 155. **Daybook depends directly on the Android half of the file picker**, pinned to the version the file picker already used. It is the only way to reach the call that clears the record of a pick that was interrupted. The two must be updated together.
+156. **Daybook needs Android 8.0 or later** (minSdk 26), because the health package requires it. The plan had allowed for this.
 
 ## Open questions from the plan: answered
 
 Bart approved the recommended option for each on 2026-11-13 ("your recommendations are approved"). They are in phase-4-plan.md section 9:
 
-- **iPhone for the gate (2):** signing and TestFlight setup move to the end of Phase 4. You do the Apple Developer account steps by hand; docs/ios-widget.md lists what the widget needs.
+- **iPhone for the gate (2):** signing and TestFlight setup move to the end of Phase 4. You do the Apple Developer account steps by hand. This was left to the very end and is not proven: see "Not finished".
 - **Compendium permission (3):** cardio is built with the 2024 values now, and the reply (or your decision to go ahead without one) is a condition of release in Phase 6. The email is still yours to send.
 - **Cardio with no distance typed (4):** the Compendium's general entry for the activity (Running 12145, Walking 17190, Bicycling 01014).
 - **Imported workouts (5):** every session from Health Connect or Apple Health is imported; a strength session logged in both places counts twice until one is deleted.
@@ -204,7 +214,7 @@ Bart approved the recommended option for each on 2026-11-13 ("your recommendatio
 
 Android backs up every app's data to the user's own Google account unless the app opts out, and an iPhone does the same to iCloud. Daybook does not opt out, so with phone backup turned on, Daybook's database is in that backup. Nothing goes to Play, Inc. or anyone else either way.
 
-Bart approved the recommended option on 2026-11-13: phone backups keep working, and About and the privacy policy say so plainly: "Daybook sends nothing to us or anyone else. If your phone's own backup is on, it includes Daybook's data like any other app." Someone who replaces a phone keeps their history without having to export first. The About wording is added in step 8.
+Bart approved the recommended option on 2026-11-13: phone backups keep working, and About and the privacy policy say so plainly: "Daybook sends nothing to us or anyone else. If your phone's own backup is on, it includes Daybook's data like any other app." Someone who replaces a phone keeps their history without having to export first. About carries this wording.
 
 ## The model rule in CLAUDE.md
 
@@ -240,7 +250,7 @@ A reviewer tried about 190 everyday foods through the parser. Most were right. T
 | tea | Ginger tea |
 | cream | Ice cream |
 
-Parser speed on the development machine, against the budgets (a phone will be slower, and must be measured):
+Parser speed on the development machine, against the budgets (a phone will be slower; the phone benchmark was not written, see "Not finished"):
 
 | What | Budget | Measured |
 |---|---|---|
@@ -249,7 +259,7 @@ Parser speed on the development machine, against the budgets (a phone will be sl
 | A 10-item meal of foods not seen before | 25 ms | about 10 ms |
 | Building the food index at start | 1,500 ms | about 350 ms |
 
-Two more behaviors to know about:
+More behaviors to know about:
 - "coffee, black" reads "black" as a second food and guesses black beans. "black coffee" is fine.
 - "kiwis" and other plurals of words ending in "i" ("zucchinis", "martinis") are not reduced to the singular, because of an exception meant for words like "basis". They still find the food through typo correction, as a guess.
 - Amounts a reviewer found odd while testing the correction sheet: "2 strips bacon" does not read "strips" as a unit, so the amount is assumed (16 g); "half an avocado" comes to 15 g; "1 glass orange juice" is assumed at 248 g; and for cheddar, a typed "1 slice" means a 9 g cracker-size slice.
@@ -262,13 +272,12 @@ Two more behaviors to know about:
 - **Text typed in the food box is lost if Android kills the app in the background** (for example after switching to another app for a while). The text is kept through folding, rotation and a failed save, and closing the screen offers Undo, but it is not written to disk until Save. Saving a draft when the app is paused would cover it.
 
 - **A phone that reports no camera at all shows an empty camera area on the scan screen**, with no words. The scanner library says nothing in that case. "Type the number instead" and the X still work.
-- **Licence notices for the scanner's built-in code** (zxing-cpp, zint, CameraX) are not collected automatically. They are added to the licence list in About in step 8; docs/dependencies.md carries the note.
+- **License notices for the code built into the Android and iPhone apps** are listed by hand in lib/screens/more/native_licenses.dart and must be checked by hand when a library is updated. docs/dependencies.md carries the sources.
 - **The saved meal editor does not scroll the line you are typing into view**, as the food entry screen does. With many items and the keyboard up you may have to scroll by hand.
 - **Chips look the same for the moment a save is running.** They do nothing then, and the screen closes right after, so no word or shape was added.
 
 - **With a screen reader on, the "Add it" message stays until it is used**, and while the keyboard is up it keeps the totals line hidden. Closing the keyboard brings the totals back. A "Not now" button on that message would be the fix if this turns out to bother anyone.
 
-- **The app shows no USDA credit anywhere until the About screen is built** (step 8). The only screen that showed one was the temporary Data check screen, now removed. docs/data-sources.md has the wording About must use. The Open Food Facts credit is on scanned lines and in My foods.
 
 - **A meal saved just after midnight from a screen opened just before it is stored on the day the screen showed**, which is right. For a moment Home still shows that day while its message already says "saved for yesterday"; then Home moves to the new day and the meal is one tap back.
 - **Editing a meal inside the 10 seconds after saving it replaces the Undo for the first save.** The edit has no Undo of its own; to remove the meal, open it and delete it (which does have Undo).
@@ -282,7 +291,7 @@ Two more behaviors to know about:
 - **Memory during a large import is not measured on a phone.** On this computer the background work added about 240 MB for a three-year diary.
 - **An App Store upload may need a privacy manifest line** for a disk-space call inside a package the health plugin uses. A Phase 6 matter.
 - **Google Play will ask for a health data declaration and a privacy policy address** on the store listing. The screen in the app covers only Health Connect's own link.
-- **Two of the six speed targets are proven only in the tests on this computer, not on the emulator and simulator.** "Same as yesterday" has no device flow, and the routine start on the device uses the workout the flow has just finished, not one from yesterday or last week. Both would need data from earlier days put in place before the app opens.
+- **Two of the six speed targets are not proven on the emulator and simulator.** Target 2 (a saved meal or "same as yesterday") has no device run at all. Target 4 (start yesterday's or last week's routine) runs on the device only with the workout the flow has just finished. Both would need data from earlier days put in place before the app opens. All six pass under flutter test, here and on CI.
 - **The device tests cannot count screens pushed**; the 3-tap cardio target's "no second screen" is proven in the local tests only.
 - **The License page's list of Android libraries was checked against the app CI built on 2026-12-03.** That build showed Protocol Buffers inside the Health Connect client as well as the widget library, and CameraX's own build file says it includes libyuv; both are on the page now. One library is still not named: javax.inject, because no license file for it is on this computer and the shrunk app shows no trace of it.
 - **One copyright line on the License page is not a word for word copy.** The Android build library's sources carry Oracle lines with different years in different files, and its own sources could not be read here, so the page says "Copyright (c) Oracle and/or its affiliates. All rights reserved." with no years.
@@ -292,14 +301,20 @@ Two more behaviors to know about:
 On this computer, on the finished tree, on 2026-12-03:
 
 - The analyzer reports no issues.
-- 4,136 tests pass and 6 are skipped, run in three batches because this computer is short on memory. All 10 benchmark tests and the 92 tests of the Python data tools pass.
+- 4,136 tests pass and 6 are skipped, run in three batches because this computer is short on memory (CI counts 4,137; every test file is in the batches, and the one extra was not traced). All 10 benchmark tests and the 92 tests of the Python data tools pass.
 - Import and export on a made-up three-year diary (1.4 million nutrient rows): checking the file takes about 10 seconds, importing about 9, exporting about 14. The longest the screen stops responding is about 0.16 seconds. The import's background work adds about 240 MB of memory at its peak and the export under 100 MB. A phone will be slower, and none of this is measured on one.
 
-On GitHub's CI, on the branch phase-4-rest, the same day:
+On GitHub's CI, the same day. The work went to a branch first (phase-4-rest) and main was moved up to it only after these passed:
 
-- Tests and Android build: passed. 4,137 tests, 6 skipped, the benchmarks and the tool tests. The release app built, and its permissions matched the allowed list exactly: internet, camera, notifications, the five health reads (weight, exercise, distance, calories burned, steps) and the app's own internal receiver permission.
-- The device tests on an Android emulator and on an iPhone simulator: passed. They run the food, weight, workout and cardio flows with their tap counts.
-- The iOS build job did not run in that first run: GitHub had no Mac runner free and cancelled it twice. The iPhone simulator job did build the app for the simulator and passed.
+- Commit 3bee3dd, the last code change: tests and Android build passed (4,137 tests, 6 skipped, the 10 benchmarks and the 92 tool tests), and the iOS build passed with the widget inside the app.
+- Commit 7766b5a, one commit earlier (the only change between the two is two entries on the License page): the device tests on an Android emulator and an iPhone simulator passed, running the food, weight, workout and cardio flows with their tap counts. The release app's permissions matched the allowed list exactly: internet, camera, notifications, the five health reads (weight, exercise, distance, calories burned, steps) and the app's own internal receiver permission. GitHub marks the two runs on this commit as failed, because it had no Mac runner free and cancelled their iOS build job before it started.
+- Main, commit 753ea97, which holds all the code: all four jobs passed. That is the tests and Android build, the iOS build, and the device tests on the Android emulator and the iPhone simulator. The commits after it change only documents and add the hand-started TestFlight workflow.
+
+The three areas CLAUDE.md says need tests before they are called done:
+
+- Weight entry: `test/data/weight_data_test.dart`, `test/data/weight_reliability_test.dart`, `test/screens/weight_sheet_test.dart`, `test/screens/weight_tab_test.dart`, `test/speed/weight_speed_test.dart`, and on devices `integration_test/flows/weight_flow.dart`.
+- Food logging: `test/data/food_data_test.dart`, `test/data/food_logging_test.dart`, `test/screens/food_entry_screen_test.dart`, `test/speed/food_speed_test.dart`, everything under `test/parser/`, and on devices `integration_test/flows/food_flow.dart`.
+- Export and import: `test/data/export_import_test.dart`, `test/data/export_import_benchmark_test.dart`, `test/screens/settings_screen_test.dart` (a round trip through the screen), `test/platform/backup_files_test.dart`.
 
 This was the first time health sync, the small privacy screen, the file picker and the link opener were built anywhere.
 
@@ -321,14 +336,17 @@ The CI-built Android app was opened and read: it holds no Google Play services, 
 ## Not finished
 
 - MyFitnessPal import: skipped by Bart's decision in Phase 1.
-- Device flows for two of the six speed targets ("same as yesterday" and starting yesterday's or last week's routine). Both are proven by the tests on this computer and on CI's test job, not on the emulator and simulator.
+- `integration_test/all_targets_test.dart` (plan row 8.4) was not written. The device tests run from `integration_test/flows_test.dart`, one app start with four flows. On the emulator and simulator they prove targets 1, 3, 5 and 6. Target 2 has no device run at all, and target 4 runs only with the workout the flow has just finished. All six pass under flutter test in `test/speed/all_targets_test.dart`, on this computer and in CI's test job.
+- The phone parser benchmark (plan section 7.3) was not written, so parser speed on a phone can only be judged by feel (see the food entry checks).
 - `test/screens/units_switch_test.dart` from plan row 8.4 was not written as its own file. The units checks it called for are in the Settings screen tests: a workout set row, the cardio screen and the Goals screen each show the other unit after the switch.
 - A new build on your phone. The phone was not connected when the work ended. The database layout has not changed since the build that is on it (commit 88fa76c), so a new build made on this computer can be installed over it and keeps what you logged. Say when the phone is plugged in.
+- An install on the iPhone. The approved answer to open question 2 was that signing and TestFlight go into CI at the end of this phase and you do the Apple account steps by hand. The CI half is written as `.github/workflows/ios-testflight.yml`, started by hand, and your half is in `docs/ios-testflight.md`. None of it has been run, because it needs your Apple Developer account, and the first run will probably need a fix or two. Until then there is no way to put Daybook on the iPhone, so the gate's iPhone install cannot happen yet.
+- A privacy manifest for the iPhone app. The widget's own code and at least one library use functions Apple wants declared in one, and Apple may refuse the first upload without it. It needs a change to the Xcode project, which has to be made on a Mac runner.
 - Everything under "To check on your phones".
 
 ## To check on your phones
 
-More is added as each step lands. The full list comes from phase-4-plan.md section 7.3.
+The list follows phase-4-plan.md section 7.3, grouped by step.
 
 Weight (step 1), on the Z Fold 5:
 - Log a weight from Home with a stopwatch: tap Weight, type, tap Save. The target is under 5 seconds.
@@ -340,7 +358,7 @@ Weight (step 1), on the Z Fold 5:
 - Fold and unfold with a number typed in the sheet: the number stays.
 - TalkBack reads the widget once, as one button.
 
-Food entry (step 2, what is built so far), on the Z Fold 5:
+Food entry (step 2), on the Z Fold 5:
 - From Home tap + Food, type "2 eggs and toast with butter", and watch the lines appear as you type. They should keep up with your typing, with no stutter.
 - Tap a line, pick another food, and save. Type the same words another day: your pick should come first.
 - Tap a line and change the amount. Only the numbers and unit in the text should change.
@@ -362,7 +380,7 @@ Barcode scanning (step 2), on the Z Fold 5. None of this has run on a real camer
 - Type a not found food, tap its line, and use "Scan its barcode" there.
 - On the cover screen with the largest font size and the keyboard up, scan something in airplane mode: the message should be readable in full or scroll with a visible scrollbar, the text box and Save should stay in view, and the totals should come back when the message goes.
 
-Workouts (step 4, what is built so far), on the Z Fold 5:
+Workouts (step 4), on the Z Fold 5:
 - Make a routine: Workouts, + New routine, name it, + Add exercise, add three or four, Save. Drag one exercise to a new place and save again.
 - Start the routine, log a few sets with one tap each, and finish. The next day, "Start again" should offer it with the same numbers.
 - In the picker, type a name that is not there and create your own exercise. On the cover screen with the largest font size, the muscle names should wrap and none should be cut off.
@@ -398,6 +416,20 @@ Health sync (step 7), on the Z Fold 5. None of this has run on a phone:
 About (step 8), on the Z Fold 5:
 - Every link opens what it says. The License page scrolls to the end without stalling.
 - Send feedback should open your mail app with the address and the subject filled in and nothing else.
+
+Across the app, on the Z Fold 5:
+- Time the very first start after installing: the food database unpacks once. Tell me how long the wait is and what you see meanwhile.
+- Switch the phone to dark mode and look at each tab, a sheet and the food entry screen.
+- With the keyboard up on the food entry screen and on the weight sheet, Save should be reachable without closing the keyboard. On the weight sheet, the number pad's own Save or Done key should save too.
+- Dictate a meal with the microphone key. Tell me how the punctuation it adds is handled.
+- On Home, is the row of chips ("Same as yesterday", your saved meals) in view without scrolling? The 2-tap target depends on it.
+- Export to a cloud drive (Google Drive in the save dialog), then import from it.
+
+On the iPhone, once there is a signed build:
+- Export and import through the Files app.
+- Apple Health with real data: a weigh-in from the Health app or a smart scale, and a workout from a watch if you have one. A smart scale on either phone is worth a try.
+- The rest alert: asked for only when you tap the row, and on time with the screen off.
+- The installed size, from the App Store or TestFlight page. This can wait for Phase 6.
 
 Weight (step 1), on the iPhone, once there is a signed build (see docs/ios-widget.md for the Apple Developer steps):
 - The widget appears in the widget gallery, in the small and medium sizes.
