@@ -4,38 +4,85 @@
 /// A library that is built into the app but that Flutter's license registry
 /// does not know about: native code (through flutter_zxing) and Android
 /// (Gradle) libraries pulled in by plugins. docs/dependencies.md lists where
-/// each comes from.
+/// each comes from. Every notice line below was copied from a real file (see
+/// docs/dependencies.md), not written from memory.
 class NativeLibrary {
-  const NativeLibrary(this.name, this.license, {this.notice});
+  const NativeLibrary(this.name, this.license, {this.notices = const []});
 
   final String name;
 
   /// The license's name. Its text is one of [nativeLicenseTexts].
   final String license;
 
-  /// A copyright line, where the library's own files carry one.
-  final String? notice;
+  /// The copyright and notice lines the library's own files carry.
+  final List<String> notices;
 }
 
 const apache = 'Apache License 2.0';
 const bsd3 = 'BSD 3-Clause License';
+const bsd3Zint = 'BSD 3-Clause License, as zint words it';
+const bsd3Protobuf =
+    'BSD 3-Clause License, as shipped with Protocol Buffers in AndroidX Glance';
+const bsd3Jsr310 = 'BSD 3-Clause License (JSR-310)';
+const mit = 'MIT License';
 const gplClasspath =
     'GNU General Public License v2 with the Classpath Exception';
+const gplJsr310 = '$gplClasspath and, for its java.time code, the $bsd3Jsr310';
+const jakartaNotice = 'Notices for Jakarta Inject';
 
 const nativeLibraries = <NativeLibrary>[
   NativeLibrary(
     'zxing-cpp (barcode reading, through flutter_zxing)',
     apache,
-    notice:
-        'Copyright Nu-book Inc., the ZXing authors, Axel Waggershauser and '
-        'other contributors named in its source files.',
+    notices: [
+      'Copyright Nu-book Inc., the ZXing authors, Axel Waggershauser and '
+          'other contributors named in its source files.',
+    ],
   ),
   NativeLibrary(
     'libzueci (through flutter_zxing)',
     bsd3,
-    notice: 'Copyright (C) 2022 gitlost',
+    notices: ['Copyright (C) 2022 gitlost'],
   ),
-  NativeLibrary('zint (through flutter_zxing)', bsd3),
+  NativeLibrary(
+    'zint (through flutter_zxing)',
+    bsd3Zint,
+    notices: [
+      'Its built-in font (Steve Matteson) and parts of gs1.c are under the '
+          'Apache License 2.0.',
+      'Copyright (C) 2007-2025 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2008-2023 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2008-2024 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2008-2025 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2009-2022 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2009-2024 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2009-2025 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2010-2025 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2016-2022 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2018-2025 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2019-2025 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2020-2022 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2020-2025 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2021-2022 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2021-2025 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2022 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2023 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2023-2025 Robin Stuart <rstuart114@gmail.com>',
+      'Copyright (C) 2024-2025 Antoine Merino <antoine.merino.dev@gmail.com>',
+      'Copyright 2013 Steve Matteson',
+      'Copyright Matthew Skala (2011); based on code by Norbert Schwarz (1986, 2011)',
+      'Portions Copyright (C) 2004 Grandzebu',
+      'Copyright (C) 2006 Kentaro Fukuchi <fukuchi@megaui.net>',
+    ],
+  ),
+  NativeLibrary(
+    'Parts of zxing-cpp, libzueci and zint',
+    mit,
+    notices: [
+      'Copyright (c) 2008-2009 Bjoern Hoehrmann <bjoern@hoehrmann.de>',
+      'Copyright (c) Project Nayuki. (MIT License)',
+    ],
+  ),
   NativeLibrary('AndroidX CameraX (through the camera plugin)', apache),
   NativeLibrary('AndroidX Core', apache),
   NativeLibrary('AndroidX Media (through the notification plugin)', apache),
@@ -53,20 +100,47 @@ const nativeLibraries = <NativeLibrary>[
     apache,
   ),
   NativeLibrary(
+    'Guava, Dagger, Jakarta Inject, Jetpack Compose and the libraries they '
+    'use',
+    apache,
+    notices: ['The notice of Jakarta Inject is shown under "$jakartaNotice".'],
+  ),
+  NativeLibrary(
     'Kotlin standard library and kotlinx.coroutines (through several plugins)',
     apache,
   ),
+  // The AndroidX copy carries no copyright line: this one is the first line
+  // of upstream protocolbuffers/protobuf's LICENSE.
+  NativeLibrary(
+    'Protocol Buffers (inside AndroidX Glance)',
+    bsd3Protobuf,
+    notices: ['Copyright 2008 Google Inc.  All rights reserved.'],
+  ),
   NativeLibrary(
     'desugar_jdk_libs, com.android.tools (through the notification plugin)',
-    gplClasspath,
+    gplJsr310,
+    notices: [
+      'Copyright (c) Oracle and/or its affiliates. All rights reserved.',
+      'Copyright (c) 2007-2012, Stephen Colebourne & Michael Nascimento '
+          'Santos',
+      'Source: https://github.com/google/desugar_jdk_libs (version 2.1.4)',
+    ],
   ),
 ];
 
-/// The license texts, in the order they are shown: name and the asset that
-/// holds the text. Each asset is a copy of a real file (see
+/// The license texts, in the order they are shown: name and the assets that
+/// hold the text. Each asset is a copy of a real file (see
 /// docs/dependencies.md for where each came from).
 const nativeLicenseTexts = <(String, List<String>)>[
   (apache, ['assets/licenses/apache-2.0.txt']),
-  (bsd3, ['assets/licenses/zint-license.txt', 'assets/licenses/zint-bsd.txt']),
+  (bsd3, ['assets/licenses/bsd-3-clause.txt']),
+  (
+    bsd3Zint,
+    ['assets/licenses/zint-license.txt', 'assets/licenses/zint-bsd.txt'],
+  ),
+  (bsd3Protobuf, ['assets/licenses/protobuf-bsd.txt']),
+  (bsd3Jsr310, ['assets/licenses/jsr310-bsd.txt']),
+  (mit, ['assets/licenses/mit-hoehrmann.txt']),
   (gplClasspath, ['assets/licenses/gpl-2.0-classpath.txt']),
+  (jakartaNotice, ['assets/licenses/jakarta-inject-notice.md']),
 ];

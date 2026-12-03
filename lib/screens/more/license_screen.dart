@@ -23,6 +23,9 @@ class LicenseScreen extends StatefulWidget {
   State<LicenseScreen> createState() => _LicenseScreenState();
 }
 
+/// The app's own package name (`name:` in pubspec.yaml).
+const _ownPackage = 'daybook';
+
 enum _Kind { heading, subheading, text }
 
 class _Item {
@@ -36,12 +39,18 @@ class _Item {
 
 /// A paragraph with its hard line breaks removed where the line is full, so
 /// it wraps to the screen. Only line breaks and the spaces around them change:
-/// the words are the file's words.
+/// the words are the file's words. A lettered item such as "(b)" always starts
+/// its own line, and an indented block (the sample notices in the GPL's "How
+/// to Apply") keeps its lines.
 String _reflow(String paragraph) {
   final lines = paragraph.split('\n');
+  final block =
+      lines.first.startsWith('    ') &&
+      !RegExp(r'^\s+[a-z]\) ').hasMatch(lines.first);
   final out = StringBuffer(lines.first.trimRight());
   for (var i = 1; i < lines.length; i++) {
-    if (lines[i - 1].trim().length >= 55) {
+    final item = RegExp(r'^\([a-zA-Z0-9]\)').hasMatch(lines[i].trim());
+    if (!block && !item && lines[i - 1].trim().length >= 55) {
       out.write(' ${lines[i].trim()}');
     } else {
       out.write('\n${lines[i].trimRight()}');
@@ -77,9 +86,16 @@ class _LicenseScreenState extends State<LicenseScreen> {
     } catch (_) {
       // Show what was read.
     }
+    // Flutter's tool also collects the app's own LICENSE under its package
+    // name; it is shown above, once.
+    entries.removeWhere((e) => e.packages.contains(_ownPackage));
     String key(LicenseEntry e) => e.packages.join(', ').toLowerCase();
     entries.sort((a, b) => key(a).compareTo(key(b)));
+    var done = 0;
     for (final e in entries) {
+      // The registry holds well over a megabyte of text: let the spinner
+      // move between entries.
+      if (++done % 24 == 0) await Future<void>.delayed(Duration.zero);
       items.add(_Item(_Kind.subheading, e.packages.join(', ')));
       for (final p in e.paragraphs) {
         items.add(
@@ -93,10 +109,13 @@ class _LicenseScreenState extends State<LicenseScreen> {
       }
     }
     items.add(const _Item(_Kind.heading, S.licenseBuiltIn));
+    items.add(const _Item(_Kind.text, S.licenseBuiltInNote));
     for (final lib in nativeLibraries) {
       items.add(_Item(_Kind.subheading, lib.name));
       items.add(_Item(_Kind.text, S.licenseOf(lib.license)));
-      if (lib.notice != null) items.add(_Item(_Kind.text, lib.notice!));
+      for (final n in lib.notices) {
+        items.add(_Item(_Kind.text, n));
+      }
     }
     items.add(const _Item(_Kind.heading, S.licenseTexts));
     for (final (name, assets) in nativeLicenseTexts) {

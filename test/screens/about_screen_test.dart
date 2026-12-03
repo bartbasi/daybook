@@ -48,6 +48,20 @@ bool _tapLink(WidgetTester tester, String address) {
   return tapped;
 }
 
+/// The text of every span on screen that can be tapped (has a recognizer).
+List<String> _tappableSpans(WidgetTester tester) {
+  final found = <String>[];
+  for (final rt in tester.widgetList<RichText>(find.byType(RichText))) {
+    rt.text.visitChildren((span) {
+      if (span is TextSpan && span.recognizer != null) {
+        found.add(span.text ?? '');
+      }
+      return true;
+    });
+  }
+  return found;
+}
+
 void main() {
   final h = SettingsHarness()..register();
 
@@ -116,6 +130,15 @@ void main() {
   h.appTest('the web addresses inside the credits open the browser, and '
       'nothing else is a link', (tester) async {
     await openAbout(tester, size: const Size(400, 3000));
+    expect(
+      _tappableSpans(tester),
+      unorderedEquals([
+        'https://openfoodfacts.org',
+        'https://opendatacommons.org/licenses/odbl/1-0/',
+        'https://wger.de',
+        'https://pacompendium.com',
+      ]),
+    );
     for (final a in [
       'https://openfoodfacts.org',
       'https://opendatacommons.org/licenses/odbl/1-0/',
