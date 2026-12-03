@@ -2265,8 +2265,10 @@ void main() {
       final list = tester.getRect(cardioListView());
       final save = tester.getRect(saveButton());
       final top = size.height - keyboard;
+      // Taken once: reading it clears it, so the check below uses this.
+      final overflow = tester.takeException();
       // ignore: avoid_print
-      print('bar at $where: overflow ${tester.takeException() != null}; bar '
+      print('bar at $where: overflow ${overflow != null}; bar '
           'height ${top - list.bottom}; list $list; scrolled '
           '${cardioList(tester).position.pixels}; Duration '
           '${fieldRow('Duration').evaluate().isEmpty ? 'out of view' : tester.getRect(fieldRow('Duration'))}; Distance '
@@ -2275,7 +2277,7 @@ void main() {
           'sub line shown ${find.text('MET 9.3, 181.8 lb, 30 min').evaluate().isNotEmpty}');
       expect(find.text('MET 9.3, 181.8 lb, 30 min'), findsNothing);
       expect(find.text('383 kcal estimate'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      expect(overflow, isNull);
       // The field itself (the row has 12 dp of space above it).
       final box = tester.getRect(field('Duration'));
       expect(box.top, greaterThanOrEqualTo(list.top - 0.5), reason: '$box');
