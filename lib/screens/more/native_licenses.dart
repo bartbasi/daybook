@@ -22,7 +22,9 @@ const apache = 'Apache License 2.0';
 const bsd3 = 'BSD 3-Clause License';
 const bsd3Zint = 'BSD 3-Clause License, as zint words it';
 const bsd3Protobuf =
-    'BSD 3-Clause License, as shipped with Protocol Buffers in AndroidX Glance';
+    'BSD 3-Clause License, as shipped with Protocol Buffers in AndroidX Glance '
+    'and the Health Connect client';
+const bsd3Libyuv = 'BSD 3-Clause License, as libyuv words it';
 const bsd3Jsr310 = 'BSD 3-Clause License (JSR-310)';
 const mit = 'MIT License';
 const gplClasspath =
@@ -112,9 +114,18 @@ const nativeLibraries = <NativeLibrary>[
   // The AndroidX copy carries no copyright line: this one is the first line
   // of upstream protocolbuffers/protobuf's LICENSE.
   NativeLibrary(
-    'Protocol Buffers (inside AndroidX Glance)',
+    'Protocol Buffers (inside AndroidX Glance and the Health Connect client)',
     bsd3Protobuf,
     notices: ['Copyright 2008 Google Inc.  All rights reserved.'],
+  ),
+  // Named in the camera-core POM ("includes code from libyuv"). The notice
+  // line is the first line of libyuv's LICENSE.
+  NativeLibrary(
+    "libyuv (inside CameraX's image code)",
+    bsd3Libyuv,
+    notices: [
+      'Copyright 2011 The LibYuv Project Authors. All rights reserved.',
+    ],
   ),
   NativeLibrary(
     'desugar_jdk_libs, com.android.tools (through the notification plugin)',
@@ -139,6 +150,7 @@ const nativeLicenseTexts = <(String, List<String>)>[
     ['assets/licenses/zint-license.txt', 'assets/licenses/zint-bsd.txt'],
   ),
   (bsd3Protobuf, ['assets/licenses/protobuf-bsd.txt']),
+  (bsd3Libyuv, ['assets/licenses/libyuv-bsd.txt']),
   (bsd3Jsr310, ['assets/licenses/jsr310-bsd.txt']),
   (mit, ['assets/licenses/mit-hoehrmann.txt']),
   (gplClasspath, ['assets/licenses/gpl-2.0-classpath.txt']),

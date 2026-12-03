@@ -260,7 +260,10 @@ void main() {
       'Copyright (C) 2006 Kentaro Fukuchi',
       'Portions Copyright (C) 2004 Grandzebu',
       'Copyright (C) 2024-2025 Antoine Merino',
-      'Protocol Buffers (inside AndroidX Glance)',
+      'Protocol Buffers (inside AndroidX Glance and the Health Connect client)',
+      "libyuv (inside CameraX's image code)",
+      'Copyright 2011 The LibYuv Project Authors. All rights reserved.',
+      'BSD 3-Clause License, as libyuv words it',
       'Copyright (c) Oracle and/or its affiliates. All rights reserved.',
       'Copyright 2008 Google Inc. All rights reserved.',
       'Its built-in font (Steve Matteson) and parts of gs1.c are under the '
