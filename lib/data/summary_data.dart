@@ -41,14 +41,16 @@ class NutrientLine {
   /// Above 100 when over. Null when there is no goal or no total.
   final int? percent;
 
-  /// The unrounded total is above the goal.
+  /// The shown percent is above 100, so 100.4 of 100 reads "100%" and is not
+  /// over. False when there is no percent (no goal, or a goal of 0).
   final bool over;
 
   bool get listed => total != null;
 }
 
-/// One day: calories, the budget and every tracked nutrient in the order of
-/// [Nutrients.tracked].
+/// One day: calories and the budget (from budgetForDay), and every tracked
+/// nutrient except calories in the order of [Nutrients.tracked]. Calories are
+/// not a nutrient line: they live only in the budget part.
 class DaySummary {
   const DaySummary({
     required this.localDate,
@@ -128,16 +130,14 @@ class WeekTopFood {
     required this.foodName,
     required this.amount,
     required this.share,
-    required this.timesLogged,
   });
 
+  /// The food's ref; [foodName] is the name on its latest logged entry in the
+  /// week, so a food renamed between two days shows its newer name.
   final String foodRef;
   final String foodName;
   final double amount;
   final int share;
-
-  /// How many entries went into [amount].
-  final int timesLogged;
 }
 
 /// Foods largest first, with the total they add up to. [total] is null when
@@ -176,6 +176,8 @@ class WeekNutrient {
 
   /// [average] as a whole percent of [goal].
   final int? percent;
+
+  /// [percent] is above 100 (the shown percent, as for a day).
   final bool over;
 
   bool get listed => total != null;
@@ -198,31 +200,43 @@ class WeekSummary {
   String get sunday => addDays(monday, 6);
   Iterable<DaySummary> get _withFood => days.where((d) => d.hasFood);
 
+  // The days the budget sentence is about: food and a budget. A day with food
+  // but no goals yet is left out, so budget minus eaten is always under.
+  Iterable<DaySummary> get _budgeted =>
+      _withFood.where((d) => d.shownBudget != null);
+
   int get daysWithFood => _withFood.length;
 
-  /// Calories eaten over the days with food: the sum of each day's shown
-  /// number, so the line under the screen's total adds up.
-  int get shownEaten => _withFood.fold(0, (a, d) => a + d.shownEaten);
+  // The headline ("2,101 kcal a day, average"): every day with food.
 
-  /// The budgets of the days with food (each its own goal and exercise), or
-  /// null when none of those days has a budget.
-  int? get shownBudget {
-    final b = _withFood.map((d) => d.shownBudget).whereType<int>();
-    return b.isEmpty ? null : b.fold<int>(0, (a, x) => a + x);
-  }
+  /// Calories eaten over ALL days with food: the sum of each day's shown
+  /// number. For the headline only; the budget sentence uses
+  /// [shownEatenOnBudgetDays].
+  int get shownEatenAllDays => _withFood.fold(0, (a, d) => a + d.shownEaten);
 
-  /// Budget minus eaten over the days with food that have a budget: positive
-  /// is under, negative is over. Null when none has a budget.
-  int? get shownUnder {
-    final d = _withFood.where((d) => d.shownBudget != null);
-    if (d.isEmpty) return null;
-    return d.fold<int>(0, (a, d) => a + d.shownBudget! - d.shownEaten);
-  }
+  /// [shownEatenAllDays] over [daysWithFood], for the headline. Null for a
+  /// week with no food.
+  int? get shownAverageKcal => daysWithFood == 0
+      ? null
+      : roundForDisplay(shownEatenAllDays / daysWithFood);
 
-  /// Calories a day over the days with food logged, never over 7 unless all 7
-  /// have food. Null for a week with no food.
-  int? get shownAverageKcal =>
-      daysWithFood == 0 ? null : roundForDisplay(shownEaten / daysWithFood);
+  // The budget sentence ("N under budget"): days with food AND a budget.
+
+  /// Calories eaten over the days with food that have a budget. For the
+  /// budget sentence only: [shownBudget] minus this is [shownUnder].
+  int get shownEatenOnBudgetDays =>
+      _budgeted.fold(0, (a, d) => a + d.shownEaten);
+
+  /// The budgets of the days with food and a budget (each its own goal and
+  /// exercise), or null when there is none.
+  int? get shownBudget => _budgeted.isEmpty
+      ? null
+      : _budgeted.fold<int>(0, (a, d) => a + d.shownBudget!);
+
+  /// [shownBudget] minus [shownEatenOnBudgetDays]: positive is under,
+  /// negative is over. Null when there is no such day.
+  int? get shownUnder =>
+      shownBudget == null ? null : shownBudget! - shownEatenOnBudgetDays;
 }
 
 extension SummaryData on AppDatabase {
@@ -232,19 +246,22 @@ extension SummaryData on AppDatabase {
   Map<int, double> _goalsOf(GoalsForDay? g) {
     if (g == null) return {};
     final m = g.macros;
+    // The goals row comes last, so a stray nutrient-goal row for calories or a
+    // macro can never replace it.
     return {
+      ...g.nutrientGoals,
       if (g.calories != null) Nutrients.energy: g.calories!.toDouble(),
       if (m != null) ...{
         Nutrients.protein: m.proteinG,
         Nutrients.carbs: m.carbsG,
         Nutrients.fat: m.fatG,
       },
-      ...g.nutrientGoals,
     };
   }
 
-  // The tables a summary depends on. Weigh-ins are in the list because a
-  // goal calculated from a weigh-in is written to goals when it is saved.
+  // The tables a summary depends on. Weigh-ins feed no goal or summary number
+  // (a calculated goal is written to goals when it is saved); the table is
+  // watched only because the lead asked for it.
   List<ResultSetImplementation> get _summaryTables => [
     goals,
     goalNutrients,
@@ -270,18 +287,21 @@ extension SummaryData on AppDatabase {
       goals: goals,
       nutrients: [
         for (final n in Nutrients.tracked)
-          _line(n.id, totals[n.id], goals[n.id]),
+          if (n.id != Nutrients.energy) _line(n.id, totals[n.id], goals[n.id]),
       ],
     );
   });
 
-  NutrientLine _line(int id, double? total, double? goal) => NutrientLine(
-    id: id,
-    total: total,
-    goal: goal,
-    percent: total == null ? null : percentOfGoal(total, goal),
-    over: total != null && goal != null && total > goal,
-  );
+  NutrientLine _line(int id, double? total, double? goal) {
+    final percent = total == null ? null : percentOfGoal(total, goal);
+    return NutrientLine(
+      id: id,
+      total: total,
+      goal: goal,
+      percent: percent,
+      over: percent != null && percent > 100,
+    );
+  }
 
   Stream<DaySummary> watchDaySummary(String localDate) =>
       liveQuery(this, _summaryTables, () => daySummary(localDate));
@@ -300,8 +320,7 @@ extension SummaryData on AppDatabase {
     final rows = <(StoredMeal, StoredEntry, double)>[
       for (final m in meals)
         for (final e in m.entries)
-          if (e.nutrients[nutrientId] != null)
-            (m, e, e.nutrients[nutrientId]!),
+          if (e.nutrients[nutrientId] != null) (m, e, e.nutrients[nutrientId]!),
     ];
     final order = List<int>.generate(rows.length, (i) => i)
       ..sort((a, b) {
@@ -346,7 +365,8 @@ extension SummaryData on AppDatabase {
       monday: monday,
       days: days,
       nutrients: [
-        for (final n in Nutrients.tracked) _weekNutrient(n.id, days, withFood),
+        for (final n in Nutrients.tracked)
+          if (n.id != Nutrients.energy) _weekNutrient(n.id, days, withFood),
       ],
     );
   });
@@ -368,13 +388,14 @@ extension SummaryData on AppDatabase {
         ? null
         : goalDays.fold<double>(0, (a, d) => a + d.goals[id]!) /
               goalDays.length;
+    final percent = average == null ? null : percentOfGoal(average, goal);
     return WeekNutrient(
       id: id,
       total: total,
       average: average,
       goal: goal,
-      percent: average == null ? null : percentOfGoal(average, goal),
-      over: average != null && goal != null && average > goal,
+      percent: percent,
+      over: percent != null && percent > 100,
     );
   }
 
@@ -391,7 +412,6 @@ extension SummaryData on AppDatabase {
     final monday = mondayOf(dayInWeek);
     final amount = <String, double>{};
     final name = <String, String>{};
-    final count = <String, int>{};
     for (var i = 0; i < 7; i++) {
       final day = (await topFoods(addDays(monday, i), nutrientId));
       // topFoods is by size; restore the order logged for "first logged".
@@ -399,8 +419,9 @@ extension SummaryData on AppDatabase {
         ..sort((a, b) => a.entryId.compareTo(b.entryId));
       for (final f in entries) {
         amount[f.foodRef] = (amount[f.foodRef] ?? 0) + f.amount;
-        name.putIfAbsent(f.foodRef, () => f.foodName);
-        count[f.foodRef] = (count[f.foodRef] ?? 0) + 1;
+        // The latest logged name wins (days run Monday on, entries in the
+        // order logged).
+        name[f.foodRef] = f.foodName;
       }
     }
     final refs = amount.keys.toList();
@@ -421,7 +442,6 @@ extension SummaryData on AppDatabase {
             foodName: name[sorted[i]]!,
             amount: amount[sorted[i]]!,
             share: shares[i],
-            timesLogged: count[sorted[i]]!,
           ),
       ],
     );

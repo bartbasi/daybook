@@ -25,8 +25,7 @@ List<int> sharesOf(List<double> amounts) {
   final total = amounts.fold<double>(0, (a, b) => a + b);
   if (total <= 0) return List.filled(amounts.length, 0);
   final exact = [for (final a in amounts) a * 100 / total];
-  // The small nudge keeps 14.999999999 (really 15) from losing a point.
-  final shares = [for (final e in exact) (e + 1e-9).floor()];
+  final shares = [for (final e in exact) e.floor()];
   var missing = 100 - shares.fold<int>(0, (a, b) => a + b);
   final order = List<int>.generate(amounts.length, (i) => i)
     ..sort((a, b) {

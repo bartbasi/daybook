@@ -11,6 +11,7 @@ void main() {
       (679, 300, 226), // over: the percent above 100
       (300, 300, 100), // exactly the goal
       (0, 150, 0),
+      (86.255, 150, 58), // the sample day: 57.5
       (86.4, 150, 58), // 57.6
       (112, 150, 75), // 74.67
       (2610, 2300, 113), // 113.48
@@ -28,8 +29,19 @@ void main() {
 
   group('sharesOf', () {
     test('the summary.html frame 2 day', () {
-      // 86.0 g: shown as 54, 12, 8, 7, 4, 1, 0, 0, 0.
-      final s = sharesOf([53.664, 11.696, 8.256, 7.052, 4.472, 0.86, 0, 0, 0]);
+      // 86.255 g of protein: chicken, egg, milk, toast, rice, half and half,
+      // coffee, apple, butter.
+      final s = sharesOf([
+        53.6,
+        11.8,
+        8.1984,
+        6.608,
+        4.2186,
+        0.939,
+        0.432,
+        0.34,
+        0.119,
+      ]);
       expect(s, [62, 14, 10, 8, 5, 1, 0, 0, 0]);
     });
 
