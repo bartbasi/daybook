@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'clock.dart';
 import 'data/database.dart';
 import 'data/food_data.dart';
+import 'data/health_data.dart';
 import 'data/off_client.dart';
 import 'parser/parse_worker.dart';
 import 'platform/barcode.dart';
@@ -122,6 +123,7 @@ class AppScope extends InheritedWidget {
     this.camera = const ZxingCamera(),
     this.off,
     this.restTimer,
+    this.health,
     required super.child,
   });
 
@@ -147,6 +149,10 @@ class AppScope extends InheritedWidget {
   /// Null in a test that builds an AppScope by hand and never logs a set.
   final RestTimer? restTimer;
 
+  /// Turns health sync on and off and reads from the health store. Null in a
+  /// test that builds an AppScope by hand and never syncs.
+  final HealthSyncer? health;
+
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
     assert(scope != null, 'No AppScope above this widget');
@@ -161,5 +167,6 @@ class AppScope extends InheritedWidget {
       parser != old.parser ||
       camera != old.camera ||
       off != old.off ||
-      restTimer != old.restTimer;
+      restTimer != old.restTimer ||
+      health != old.health;
 }

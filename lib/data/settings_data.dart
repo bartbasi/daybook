@@ -307,3 +307,83 @@ class MealSlotUse {
   final MealSlot slot;
   final int meals;
 }
+
+// Health sync (task 7.1). Off by default.
+//
+// These keys describe THIS PHONE, not the user's data, like `rest_alert`: a
+// backup file must never switch sync on or carry a last-read time to another
+// phone. They must go on the device-only settings list that the import keeps
+// out of a backup (the list the review fixes are adding near the top of this
+// file). When that list exists, add [healthSettingKeys] to it.
+
+const healthSyncKey = 'health_sync';
+const healthWeightsKey = 'health_weights';
+const healthWorkoutsKey = 'health_workouts';
+const healthLastReadKey = 'health_last_read_ms';
+
+/// Every key above, for the device-only list.
+const healthSettingKeys = [
+  healthSyncKey,
+  healthWeightsKey,
+  healthWorkoutsKey,
+  healthLastReadKey,
+];
+
+/// The sync switches and the time of the last successful read.
+class HealthSettings {
+  const HealthSettings({
+    required this.on,
+    required this.weights,
+    required this.workouts,
+    required this.lastReadMs,
+  });
+
+  /// The master switch.
+  final bool on;
+
+  /// Read weigh-ins. On unless the user turned it off.
+  final bool weights;
+
+  /// Read workouts. On unless the user turned it off.
+  final bool workouts;
+
+  /// UTC milliseconds of the last successful read, or null.
+  final int? lastReadMs;
+}
+
+extension HealthSettingsData on AppDatabase {
+  Future<void> _putSetting(String key, String value) => into(settings)
+      .insertOnConflictUpdate(SettingsCompanion.insert(key: key, value: value));
+
+  Future<HealthSettings> getHealthSettings() async {
+    final rows = {
+      for (final r in await (select(
+        settings,
+      )..where((s) => s.key.isIn(healthSettingKeys))).get())
+        r.key: r.value,
+    };
+    return HealthSettings(
+      on: rows[healthSyncKey] == 'on',
+      weights: rows[healthWeightsKey] != 'off',
+      workouts: rows[healthWorkoutsKey] != 'off',
+      lastReadMs: int.tryParse(rows[healthLastReadKey] ?? ''),
+    );
+  }
+
+  Stream<HealthSettings> watchHealthSettings() =>
+      liveQuery(this, [settings], getHealthSettings);
+
+  Future<void> setHealthOn(bool on) =>
+      _putSetting(healthSyncKey, on ? 'on' : 'off');
+
+  Future<void> setHealthWeights(bool on) =>
+      _putSetting(healthWeightsKey, on ? 'on' : 'off');
+
+  Future<void> setHealthWorkouts(bool on) =>
+      _putSetting(healthWorkoutsKey, on ? 'on' : 'off');
+
+  /// Null forgets the time, so the next read goes back 30 days.
+  Future<void> setHealthLastRead(int? utcMs) => utcMs == null
+      ? (delete(settings)..where((s) => s.key.equals(healthLastReadKey))).go()
+      : _putSetting(healthLastReadKey, '$utcMs');
+}

@@ -9,14 +9,18 @@ import 'app_info.dart';
 import 'app_scope.dart';
 import 'clock.dart';
 import 'data/database.dart';
+import 'data/health_data.dart';
 import 'data/off_client.dart';
 import 'data/settings_data.dart';
 import 'data/weight_data.dart';
 import 'platform/barcode.dart';
+import 'platform/health_sync.dart';
+import 'platform/launch_intent.dart';
 import 'platform/rest_alert.dart';
 import 'platform/weight_widget.dart';
 import 'screens/food/food_entry_screen.dart' show FoodEntryScreenState;
 import 'screens/home/home_screen.dart';
+import 'screens/more/health_privacy_screen.dart';
 import 'screens/more/more_screen.dart';
 import 'screens/weight/weight_sheet.dart' show weightSheetOpen;
 import 'screens/weight/weight_tab.dart';
@@ -35,6 +39,7 @@ class DaybookApp extends StatefulWidget {
     this.camera = const ZxingCamera(),
     this.offClient,
     this.restAlert = const LocalRestAlert(),
+    this.healthSync,
   });
 
   final AppDatabase db;
@@ -57,6 +62,10 @@ class DaybookApp extends StatefulWidget {
   /// The "Rest done" notification. A test passes a fake.
   final RestAlert restAlert;
 
+  /// The phone's health store. Left out, the real one; a test passes a fake.
+  /// Nothing calls it while sync is off, which is the default.
+  final HealthSync? healthSync;
+
   @override
   State<DaybookApp> createState() => _DaybookAppState();
 }
@@ -75,6 +84,12 @@ class _DaybookAppState extends State<DaybookApp> {
     db: widget.db,
   );
 
+  late final HealthSyncer _health = HealthSyncer(
+    db: widget.db,
+    store: widget.healthSync ?? PluginHealthSync(),
+    clock: widget.clock,
+  );
+
   late final OffClient _off =
       widget.offClient ??
       OffClient.network(userAgent: offUserAgent(appVersion));
@@ -83,7 +98,11 @@ class _DaybookAppState extends State<DaybookApp> {
   void initState() {
     super.initState();
     // The worker starts after the first frame, so it never delays it.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _parser.begin());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _parser.begin();
+      // Does nothing at all unless the user turned health sync on.
+      unawaited(_health.readIfDue());
+    });
   }
 
   @override
@@ -103,6 +122,7 @@ class _DaybookAppState extends State<DaybookApp> {
       camera: widget.camera,
       off: _off,
       restTimer: _restTimer,
+      health: _health,
       child: MaterialApp(
         title: S.title,
         theme: ThemeData(colorSchemeSeed: Colors.teal),
@@ -177,6 +197,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     readWidgetLaunchLink().then(_onLink);
     // Tapped while the app is already running.
     _linksSub = widgetLinks().listen(_onLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showHealthPrivacy());
+  }
+
+  /// Health Connect opened the app to show how it uses health data.
+  Future<void> _showHealthPrivacy() async {
+    if (!await healthPrivacyRequested() || !mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const HealthPrivacyScreen()),
+    );
   }
 
   @override
@@ -255,7 +284,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      AppScope.of(context).restTimer?.appResumed();
+      final scope = AppScope.of(context);
+      scope.restTimer?.appResumed();
+      // Does nothing at all unless the user turned health sync on.
+      unawaited(scope.health?.readIfDue());
+      unawaited(_showHealthPrivacy());
       setState(() {});
       _syncWidget();
       _scheduleMidnight();

@@ -7,3 +7,13 @@ android.permission.CAMERA
 io.github.bartbasi.daybook.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 # Only to show the "Rest done" notification, and only asked for when the user taps "Alert me when rest ends". The plugin's VIBRATE is removed in the app manifest; no exact alarm permission is used.
 android.permission.POST_NOTIFICATIONS
+# Health sync, read only, asked for only when the user turns sync on. No write permission. Weigh-ins:
+android.permission.health.READ_WEIGHT
+# Exercise sessions (workouts):
+android.permission.health.READ_EXERCISE
+# The distance of a session:
+android.permission.health.READ_DISTANCE
+# The calories of a session:
+android.permission.health.READ_TOTAL_CALORIES_BURNED
+# The health plugin counts the steps of each session it reads, and fails without this. Steps are never stored or shown.
+android.permission.health.READ_STEPS

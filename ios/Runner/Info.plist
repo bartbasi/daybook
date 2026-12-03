@@ -30,6 +30,10 @@
 	<string>The camera library can also record video with sound. Daybook never turns that on and never records sound.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Daybook never opens your photos. This text is here only because a library inside the app mentions the photo library.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Only if you turn on Apple Health sync in Daybook: Daybook reads your weigh-ins and workouts from Apple Health and keeps them on this phone. Nothing is sent anywhere else.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Daybook does not write to Apple Health. This text is here only because a library inside the app mentions writing.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
