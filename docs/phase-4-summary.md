@@ -1,6 +1,8 @@
 # Phase 4 summary
 
-Draft. Phase 4 is in progress, and this file is filled in as each step lands. The plan is in [phase-4-plan.md](phase-4-plan.md).
+Phase 4, the build, is finished apart from what is listed under "Not finished" and the checks that need your phones. The plan is in [phase-4-plan.md](phase-4-plan.md). Phase 5 has not been started: it waits for your approval.
+
+Three things need a decision from you before anything else: the steps permission (decision 129), the source rule for one Android library (decision 150), and the model rule in CLAUDE.md (its own section below).
 
 ## Status
 
@@ -8,13 +10,13 @@ Draft. Phase 4 is in progress, and this file is filled in as each step lands. Th
 |---|---|
 | 0 Changes to Phase 2 work | Done. Reviewed, pushed, CI green |
 | 1 Weight entry and widget | Done. Reviewed and pushed. Widgets and timings still need your phones |
-| 2 Food parser and meal entry | In progress. Parser, food data layer, live re-parsing, the food entry screen, the correction sheet, the chips row, saved meals, barcode scanning, the food and recipe editors and the food speed tests are done, reviewed and pushed, and the temporary Data check screen is removed. Step 2 is complete |
+| 2 Food parser and meal entry | Done. Parser, food data layer, live re-parsing, the food entry screen, the correction sheet, the chips row, saved meals, barcode scanning, the food and recipe editors and the food speed tests are done, reviewed and pushed, and the temporary Data check screen is removed. Step 2 is complete |
 | 3 Goals and daily budget | Done. Reviewed and pushed: the budget math, the Goals screen, Other nutrients, Home's budget card and meters, "left today" on the food screen, and the budget scenario tests |
-| 4 Resistance training | In progress. The exercise library and the workout data layer are done, reviewed and pushed. The workout screens (the tab, the running workout, the set sheet, the rest timer in the app, the finish summary, and the way back from Home) are done, reviewed and pushed. The routine editor, the exercise picker, your own exercises, exercise detail and the weekly volume screen are done, reviewed and pushed. The alert when a rest ends, the workout speed tests and the workout device flow are done and reviewed. Step 4 is complete apart from the checks on your phone |
-| 5 Cardio | Built and reviewed, not pushed yet. The MET table, the estimate, the cardio screen, Home's Exercise rows, the speed test and the device flow. The last round of fixes is in review |
-| 6 Summaries | Built and reviewed, not pushed yet. The data, the day view, top foods and the week. One more small fix round is running. The end-to-end sample day test (task 6.3) is not written yet |
-| 7 Health sync | Built and reviewed, not pushed yet. Reading weigh-ins and workouts, off by default, and its Settings section. Never built or run on a phone or on CI |
-| 8 About, settings, units | Built, in review, not pushed yet. Settings (units, meal slots, export, import, health), About and the License page. Fix rounds are running. The final all-targets test (task 8.4) is not written yet |
+| 4 Resistance training | Done. The exercise library and the workout data layer are done, reviewed and pushed. The workout screens (the tab, the running workout, the set sheet, the rest timer in the app, the finish summary, and the way back from Home) are done, reviewed and pushed. The routine editor, the exercise picker, your own exercises, exercise detail and the weekly volume screen are done, reviewed and pushed. The alert when a rest ends, the workout speed tests and the workout device flow are done and reviewed. Step 4 is complete apart from the checks on your phone |
+| 5 Cardio | Done and reviewed. The MET table, the estimate, the cardio screen, Home's Exercise rows, the speed test and the device flow |
+| 6 Summaries | Done and reviewed. The data, the day view, top foods, the week, and the sample day test: the brief's breakfast and run give 1,266 eaten of 2,521 and 1,255 left on Home and on the Summary alike |
+| 7 Health sync | Done and reviewed. Reading weigh-ins and workouts, off by default, and its Settings section. Built on CI for Android and the iPhone simulator. Never run against a real health store: that needs your phones |
+| 8 About, settings, units | Done and reviewed. Settings (units, meal slots, export, import, health), About, the License page, and one test file that proves all six speed targets |
 
 ## On your phone now
 
@@ -282,20 +284,47 @@ Two more behaviors to know about:
 - **Google Play will ask for a health data declaration and a privacy policy address** on the store listing. The screen in the app covers only Health Connect's own link.
 - **Two of the six speed targets are proven only in the tests on this computer, not on the emulator and simulator.** "Same as yesterday" has no device flow, and the routine start on the device uses the workout the flow has just finished, not one from yesterday or last week. Both would need data from earlier days put in place before the app opens.
 - **The device tests cannot count screens pushed**; the 3-tap cardio target's "no second screen" is proven in the local tests only.
-- **The License page's list of Android libraries was built from the plugins' build files and an APK from 13 November**, which is older than health sync, notifications and the link opener. The first CI build of the current app should be read for its real list. Three things wait on that: whether CameraX carries a library called libyuv (BSD), the license of javax.inject (not named on the page because no license file for it is on this computer), and whether anything new came in with the health and link plugins.
+- **The License page's list of Android libraries was checked against the app CI built on 2026-12-03.** That build showed Protocol Buffers inside the Health Connect client as well as the widget library, and CameraX's own build file says it includes libyuv; both are on the page now. One library is still not named: javax.inject, because no license file for it is on this computer and the shrunk app shows no trace of it.
 - **One copyright line on the License page is not a word for word copy.** The Android build library's sources carry Oracle lines with different years in different files, and its own sources could not be read here, so the page says "Copyright (c) Oracle and/or its affiliates. All rights reserved." with no years.
 
-## Where things stand that are not on GitHub yet
+## Test and CI results
 
-Everything from the cardio screen onward is committed on this computer and not pushed, because the pieces were built side by side and each had review rounds. That is the cardio screen and its tests, the Summary tab, health sync, Settings with export and import, and About with the License page.
+On this computer, on the finished tree, on 2026-12-03:
 
-- **Run here:** each task's own tests were run by its implementer, and the cardio screen's by a second pass after its first version turned out never to have been run. The whole suite has not been run in one go on a quiet tree since these pieces met.
-- **Never built:** health sync's Android and iPhone setup, the small native privacy screen, and the two new plugins for files and links have never been built, here or on CI.
-- **CI:** the last run on main passed the iOS jobs and failed the Android emulator job in the workout flow, on the runner's default 320 by 480 screen. A run on a branch with a Pixel 6 sized screen passed that job. That change is among the commits waiting.
+- The analyzer reports no issues.
+- 4,136 tests pass and 6 are skipped, run in three batches because this computer is short on memory. All 10 benchmark tests and the 92 tests of the Python data tools pass.
+- Import and export on a made-up three-year diary (1.4 million nutrient rows): checking the file takes about 10 seconds, importing about 9, exporting about 14. The longest the screen stops responding is about 0.16 seconds. The import's background work adds about 240 MB of memory at its peak and the export under 100 MB. A phone will be slower, and none of this is measured on one.
+
+On GitHub's CI, on the branch phase-4-rest, the same day:
+
+- Tests and Android build: passed. 4,137 tests, 6 skipped, the benchmarks and the tool tests. The release app built, and its permissions matched the allowed list exactly: internet, camera, notifications, the five health reads (weight, exercise, distance, calories burned, steps) and the app's own internal receiver permission.
+- The device tests on an Android emulator and on an iPhone simulator: passed. They run the food, weight, workout and cardio flows with their tap counts.
+- The iOS build job did not run in that first run: GitHub had no Mac runner free and cancelled it twice. The iPhone simulator job did build the app for the simulator and passed.
+
+This was the first time health sync, the small privacy screen, the file picker and the link opener were built anywhere.
+
+## Size
+
+From the CI build of 2026-12-03. The app a phone downloads is one of the first three.
+
+| Build | Size |
+|---|---|
+| Android, 64-bit ARM (most phones, the Z Fold 5) | 35.9 MB |
+| Android, 32-bit ARM | 33.2 MB |
+| Android, x86 64-bit | 37.5 MB |
+| Android, all three in one file | 87.7 MB |
+
+The iPhone app has no size yet: it needs a signed build.
+
+The CI-built Android app was opened and read: it holds no Google Play services, Firebase, crash reporting or analytics library.
 
 ## Not finished
 
 - MyFitnessPal import: skipped by Bart's decision in Phase 1.
+- Device flows for two of the six speed targets ("same as yesterday" and starting yesterday's or last week's routine). Both are proven by the tests on this computer and on CI's test job, not on the emulator and simulator.
+- `test/screens/units_switch_test.dart` from plan row 8.4 was not written as its own file. The units checks it called for are in the Settings screen tests: a workout set row, the cardio screen and the Goals screen each show the other unit after the switch.
+- A new build on your phone. The phone was not connected when the work ended. The database layout has not changed since the build that is on it (commit 88fa76c), so a new build made on this computer can be installed over it and keeps what you logged. Say when the phone is plugged in.
+- Everything under "To check on your phones".
 
 ## To check on your phones
 
