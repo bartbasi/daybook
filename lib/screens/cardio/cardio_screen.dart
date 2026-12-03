@@ -2,6 +2,7 @@
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 
 import '../../app.dart';
@@ -179,6 +180,8 @@ class _CardioScreenState extends State<CardioScreen>
   final _duration = TextEditingController();
   final _durationFocus = FocusNode();
   final _distance = TextEditingController();
+  final _distanceRow = GlobalKey();
+  final _durationRow = GlobalKey();
   final _heart = TextEditingController();
   final _kcal = TextEditingController();
 
@@ -195,8 +198,8 @@ class _CardioScreenState extends State<CardioScreen>
   _Shown? _shown;
   var _seq = 0;
 
-  /// A new session keeps Duration at the top of the list while Duration has the
-  /// cursor, so Distance is in view below it. It ends for good when the user
+  /// A new session scrolls the list just far enough to bring Distance into
+  /// view while Duration has the cursor. It ends for good when the user
   /// scrolls the list or the cursor leaves Duration (the pick from Other...
   /// starts it again on purpose).
   var _pinDuration = false;
@@ -245,7 +248,7 @@ class _CardioScreenState extends State<CardioScreen>
 
   /// The keyboard came up or went away, or changed its height.
   @override
-  void didChangeMetrics() => _keepDurationAtTop();
+  void didChangeMetrics() => _keepDistanceInView();
 
   /// A screen left open while the phone was away would keep the old time.
   @override
@@ -308,7 +311,7 @@ class _CardioScreenState extends State<CardioScreen>
         (primary == null || primary is FocusScopeNode)) {
       _durationFocus.requestFocus();
     }
-    _keepDurationAtTop();
+    _keepDistanceInView();
     _refresh();
   }
 
@@ -492,7 +495,7 @@ class _CardioScreenState extends State<CardioScreen>
       _previewFailed = false;
     });
     // The matched line above Duration may have appeared or changed.
-    _keepDurationAtTop();
+    _keepDistanceInView();
   }
 
   /// A stored duration like "0.4" is replaced whole by what is typed next, as
@@ -511,20 +514,22 @@ class _CardioScreenState extends State<CardioScreen>
       return;
     }
     _selectShortDuration();
-    _keepDurationAtTop();
+    _keepDistanceInView();
   }
 
   /// On a small phone the rows above Duration are tall and the keyboard takes
   /// the rest, so Distance would sit under the bar. While the keyboard is up
   /// and Duration has the cursor on a new session, and until the user scrolls
-  /// or the cursor leaves Duration, the Duration row (the field with its label)
-  /// is kept at the top of the list (no animation, so the list does not ignore
-  /// a touch). Run when the keyboard's height changes and when the list of
-  /// activities or the matched line has appeared. With no keyboard the list is
-  /// left alone, so the chips and the matched line stay in view. With no
-  /// activity picked it is left alone too, so Other... and the prompt stay in
-  /// view; the pick runs it again.
-  void _keepDurationAtTop() {
+  /// or the cursor leaves Duration, the list is scrolled only as far as brings
+  /// the Distance row fully into view, and not at all when it is in view
+  /// already (no animation, so the list does not ignore a touch). That keeps
+  /// the activity chips and Other... in view wherever there is room for them.
+  /// Run when the keyboard's height changes and when the list of activities or
+  /// the matched line has appeared. With no keyboard the list is left alone,
+  /// so the chips and the matched line stay in view. With no activity picked it
+  /// is left alone too, so Other... and the prompt stay in view; the pick runs
+  /// it again.
+  void _keepDistanceInView() {
     if (!_pinDuration || !_durationFocus.hasFocus || _activity == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final field = _durationFocus.context;
@@ -533,15 +538,19 @@ class _CardioScreenState extends State<CardioScreen>
       }
       if (!_durationFocus.hasFocus) return;
       if (View.of(context).viewInsets.bottom <= 0) return;
-      BuildContext? row;
-      field.visitAncestorElements((e) {
-        if (e.widget.key == const ValueKey('field-${S.cardioDuration}')) {
-          row = e;
-          return false;
-        }
-        return true;
-      });
-      Scrollable.ensureVisible(row ?? field, alignment: 0);
+      final distance = _distanceRow.currentContext;
+      final duration = _durationRow.currentContext;
+      if (distance == null || duration == null) return;
+      Scrollable.ensureVisible(
+        distance,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+      // With too little room for both rows (a large text size), the field with
+      // the cursor wins.
+      Scrollable.ensureVisible(
+        duration,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      );
     });
   }
 
@@ -981,6 +990,11 @@ class _CardioScreenState extends State<CardioScreen>
         key: ValueKey('field-$label'),
         padding: const EdgeInsets.only(top: 12),
         child: Row(
+          key: c == _distance
+              ? _distanceRow
+              : c == _duration
+              ? _durationRow
+              : null,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(child: input),
@@ -993,7 +1007,10 @@ class _CardioScreenState extends State<CardioScreen>
       );
     }
 
+    // A long cache extent keeps every row built, so the Distance row can be
+    // found for the pin wherever the list is scrolled.
     final list = ListView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(2000),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       children: [
         if (source != null)
@@ -1085,6 +1102,7 @@ class _CardioScreenState extends State<CardioScreen>
       child: list,
     );
 
+    final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
     final bar = Material(
       color: theme.colorScheme.surfaceContainer,
       child: ContentWidth(
@@ -1117,12 +1135,18 @@ class _CardioScreenState extends State<CardioScreen>
                             ),
                           Text(
                             headline,
+                            // With the keyboard up the bar stays short at a
+                            // large text size; the spoken label is whole.
+                            maxLines: keyboardUp ? 2 : null,
+                            overflow: keyboardUp ? TextOverflow.ellipsis : null,
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
                     ),
-                    if (sub != null) Text(sub),
+                    // Dropped while the keyboard is up: the bar is then short
+                    // enough to leave the fields room.
+                    if (sub != null && !keyboardUp) Text(sub),
                     if (yours && estimate != null)
                       TextButton(
                         style: TextButton.styleFrom(

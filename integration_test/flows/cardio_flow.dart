@@ -132,8 +132,8 @@ Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
     await tapInView(tester, taps, find.widgetWithText(ActionChip, S.cardioOther));
     final search = find.widgetWithText(TextField, S.cardioSearchHint);
     await waitForWidget(tester, search, 'the activity search');
-    await flowTap(tester, taps, search);
-    await tester.pump();
+    // The search has the cursor already: no tap on it.
+    await _waitForCursor(tester, search);
     await taps.type(search, _query);
     final pick = find.byKey(const ValueKey('activity-$_pickCode'));
     await waitForWidget(tester, pick, 'Running 6-6.3 mph in the search');
@@ -155,9 +155,9 @@ Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
       find.text(S.cardioSearchTitle),
       'the search to close',
     );
-    // Duration 30, Distance 3.1. A tap on each field puts the cursor there.
-    await flowTap(tester, taps, _duration());
-    await tester.pump();
+    // Duration 30, Distance 3.1. The pick gives Duration the cursor, so it
+    // is typed into without a tap; Distance needs one.
+    await _waitForCursor(tester, _duration());
     await taps.type(_duration(), '30');
     await flowTap(tester, taps, _distance());
     await tester.pump();
@@ -165,6 +165,8 @@ Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
     await tester.pump(const Duration(milliseconds: 300));
     await tapInView(tester, taps, find.widgetWithText(FilledButton, S.save));
     await setKeyboard(tester, up: false);
+    // Cardio, Other..., the pick, a tap on Distance, Save.
+    taps.expectCount(5, flow: 'Log cardio the first time');
     final first = await _newRow(tester, db, known);
     await waitUntilGone(
       tester,

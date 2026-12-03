@@ -1879,8 +1879,8 @@ void main() {
             .first,
       );
 
-  h.appTest('a new session at 320 x 568 with the keyboard up scrolls Duration '
-      'to the top of the list, and leaves the list alone after the user '
+  h.appTest('a new session at 320 x 568 with the keyboard up scrolls Distance '
+      'into view, and leaves the list alone after the user '
       'scrolls', (tester) async {
     await weigh(tester);
     await seed(tester, input());
@@ -1893,13 +1893,11 @@ void main() {
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 500));
     final list = cardioList(tester);
-    final listTop = tester.getRect(cardioListView()).top;
     expect(list.position.pixels, greaterThan(0), reason: 'scrolled');
-    expect(
-      tester.getRect(find.byKey(const ValueKey('field-Duration'))).top - listTop,
-      lessThan(1),
-      reason: 'the Duration row is at the top of the list',
-    );
+    final listRect = tester.getRect(cardioListView());
+    final duration = tester.getRect(field('Duration'));
+    expect(duration.top, greaterThanOrEqualTo(listRect.top - 0.5));
+    expect(duration.bottom, lessThanOrEqualTo(listRect.bottom + 0.5));
     expect(hits(tester, field('Distance (optional)')), isTrue);
 
     // The user scrolls back up; a change of the keyboard's height does not
@@ -2156,24 +2154,157 @@ void main() {
   /// The keyed row of a field, which carries the field's label and outline.
   Finder fieldRow(String label) => find.byKey(ValueKey('field-$label'));
 
-  h.appTest('the pin puts the whole Duration row at the top of the list: its '
-      'label is not cut off', (tester) async {
-    await weigh(tester);
-    await seed(tester, input());
-    await openWithKeyboard(tester, const Size(320, 568), 260);
-    final list = tester.getRect(cardioListView());
-    final row = tester.getRect(fieldRow('Duration'));
-    expect(cardioList(tester).position.pixels, greaterThan(0));
-    expect(
-      row.top - list.top,
-      allOf(greaterThanOrEqualTo(-0.5), lessThanOrEqualTo(1)),
-      reason: 'the row is at the top of the list: $row in $list',
+  /// Walking and Cycling used before Running, so Running is picked and the
+  /// others are chips beside it.
+  Future<void> seedChips(WidgetTester tester) async {
+    await seed(
+      tester,
+      input(code: cycling, miles: null),
+      at('2026-11-10', 8, 0),
     );
+    await seed(
+      tester,
+      input(code: walking, miles: null),
+      at('2026-11-11', 8, 0),
+    );
+    await seed(tester, input());
+  }
+
+  /// What a touch can reach after the pin, printed so a size can be read.
+  void reportAfterPin(WidgetTester tester, String where) {
+    final list = tester.getRect(cardioListView());
+    String r(Finder f) => f.evaluate().isEmpty
+        ? 'absent'
+        : '${tester.getRect(f)} hit: ${hits(tester, f)}';
+    // ignore: avoid_print
+    print('pin at $where: list $list, scrolled '
+        '${cardioList(tester).position.pixels}; second chip '
+        '${r(find.widgetWithText(ChoiceChip, 'Walking'))}; Other... '
+        '${r(find.widgetWithText(ActionChip, S.cardioOther))}; name '
+        '${r(barName())}; Duration ${r(fieldRow('Duration'))}; Distance '
+        '${r(fieldRow('Distance (optional)'))}');
+  }
+
+  h.appTest('at 375 x 667 with the keyboard up the pin scrolls only as far as '
+      'Distance needs: Distance ends flush with the top of the keyboard',
+      (tester) async {
+    await weigh(tester);
+    await seedChips(tester);
+    await openWithKeyboard(tester, const Size(375, 667), 216);
+    reportAfterPin(tester, '375 x 667, keyboard 216');
+    final list = tester.getRect(cardioListView());
+    expect(hits(tester, field('Distance (optional)')), isTrue);
+    expect(hits(tester, field('Duration')), isTrue);
+    expect(
+      tester.getRect(fieldRow('Distance (optional)')).bottom,
+      closeTo(list.bottom, 0.5),
+      reason: 'scrolled no further than Distance needs',
+    );
+  });
+
+  h.appTest('on a phone with room, the pin leaves the chips, Other... and '
+      'Distance all in reach', (tester) async {
+    await weigh(tester);
+    await seedChips(tester);
+    await openWithKeyboard(tester, const Size(412, 915), 300);
+    reportAfterPin(tester, '412 x 915, keyboard 300');
+    expect(hits(tester, find.widgetWithText(ChoiceChip, 'Walking')), isTrue);
+    expect(hits(tester, find.widgetWithText(ActionChip, S.cardioOther)), isTrue);
+    expect(hits(tester, field('Distance (optional)')), isTrue);
+  });
+
+  h.appTest('at 320 x 568 with the keyboard up the pin brings Distance into '
+      'view and Duration stays whole, with its label', (tester) async {
+    await weigh(tester);
+    await seedChips(tester);
+    await openWithKeyboard(tester, const Size(320, 568), 260);
+    reportAfterPin(tester, '320 x 568, keyboard 260');
+    final list = tester.getRect(cardioListView());
+    expect(cardioList(tester).position.pixels, greaterThan(0));
+    expect(hits(tester, field('Distance (optional)')), isTrue);
+    final row = tester.getRect(fieldRow('Duration'));
+    expect(row.top, greaterThanOrEqualTo(list.top - 0.5), reason: '$row');
+    expect(row.bottom, lessThanOrEqualTo(list.bottom + 0.5));
     final label = tester.getRect(
       find.descendant(of: fieldRow('Duration'), matching: find.text('Duration')).first,
     );
     expect(label.top, greaterThanOrEqualTo(list.top - 0.5), reason: '$label');
-    expect(label.bottom, lessThanOrEqualTo(list.bottom + 0.5));
+  });
+
+  h.appTest('at 360 x 640 with the keyboard up, Distance can be hit after the '
+      'pin', (tester) async {
+    await weigh(tester);
+    await seedChips(tester);
+    await openWithKeyboard(tester, const Size(360, 640), 260);
+    reportAfterPin(tester, '360 x 640, keyboard 260');
+    expect(hits(tester, field('Distance (optional)')), isTrue);
+  });
+
+  // Task 5.4, third review. The bar is shorter while the keyboard is up: its
+  // sub line is dropped, and comes back with the keyboard gone.
+  for (final (size, keyboard) in [
+    (const Size(360, 640), 260.0),
+    (const Size(320, 568), 260.0),
+  ]) {
+    final where = '${size.width.toInt()} x ${size.height.toInt()}, keyboard '
+        '${keyboard.toInt()}, text scale 2';
+    h.appTest('at $where with an estimate showing, the bar has no sub line, '
+        'nothing overflows, and Duration and Save are in view', (tester) async {
+      await weigh(tester);
+      await seed(tester, input());
+      await openApp(tester, size: size, scale: 2.0);
+      await tester.tap(bar('Cardio'));
+      await settle(tester);
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      addTearDown(tester.view.resetViewInsets);
+      await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
+      await settle(tester);
+      await tester.enterText(field('Duration'), '30');
+      await settle(tester);
+      await tester.pump(const Duration(milliseconds: 500));
+      final list = tester.getRect(cardioListView());
+      final save = tester.getRect(saveButton());
+      final top = size.height - keyboard;
+      // ignore: avoid_print
+      print('bar at $where: overflow ${tester.takeException() != null}; bar '
+          'height ${top - list.bottom}; list $list; scrolled '
+          '${cardioList(tester).position.pixels}; Duration '
+          '${fieldRow('Duration').evaluate().isEmpty ? 'out of view' : tester.getRect(fieldRow('Duration'))}; Distance '
+          '${fieldRow('Distance (optional)').evaluate().isEmpty ? 'out of view' : tester.getRect(fieldRow('Distance (optional)'))}; Save $save; '
+          'name ${tester.getRect(barName())}; number ${tester.getRect(find.text('383 kcal estimate'))}; '
+          'sub line shown ${find.text('MET 9.3, 181.8 lb, 30 min').evaluate().isNotEmpty}');
+      expect(find.text('MET 9.3, 181.8 lb, 30 min'), findsNothing);
+      expect(find.text('383 kcal estimate'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      // The field itself (the row has 12 dp of space above it).
+      final box = tester.getRect(field('Duration'));
+      expect(box.top, greaterThanOrEqualTo(list.top - 0.5), reason: '$box');
+      expect(box.bottom, lessThanOrEqualTo(list.bottom + 0.5));
+      expect(save.height, greaterThanOrEqualTo(48));
+      expect(save.bottom, lessThanOrEqualTo(top + 0.5));
+      // With the keyboard gone the sub line is back.
+      tester.view.resetViewInsets();
+      await settle(tester);
+      expect(find.text('MET 9.3, 181.8 lb, 30 min'), findsOneWidget);
+    });
+  }
+
+  h.appTest('with the keyboard up, Use estimate is still in the bar', (
+    tester,
+  ) async {
+    await weigh(tester);
+    await seed(tester, input());
+    await openWithKeyboard(tester, const Size(375, 667), 216);
+    await tester.enterText(field('Duration'), '30');
+    await settle(tester);
+    await tester.drag(cardioListView(), const Offset(0, -600));
+    await settle(tester);
+    await tester.enterText(field('Calories (own number)'), '360');
+    await settle(tester);
+    expect(find.text('360 kcal your number'), findsOneWidget);
+    expect(find.text('Estimate was 383.'), findsNothing);
+    expect(find.widgetWithText(TextButton, 'Use estimate'), findsOneWidget);
+    expect(hits(tester, find.widgetWithText(TextButton, 'Use estimate')), isTrue);
   });
 
   h.appTest('leaving Duration ends the pin: tapping back into it does not '
@@ -2195,7 +2326,7 @@ void main() {
     // Move the list in code (a drag by the user would end the pin by itself),
     // so Duration is still in view and a jump back would be seen.
     final list = cardioList(tester);
-    final before = list.position.pixels - 30;
+    final before = list.position.pixels - 10;
     list.position.jumpTo(before);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(field('Duration'));
