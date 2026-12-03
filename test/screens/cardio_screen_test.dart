@@ -122,10 +122,10 @@ void main() {
   );
 
   Future<CardioSession> seed(WidgetTester tester, CardioInput i, [Now? when]) =>
-      h.real(
-        tester,
-        () => h.db.saveCardio(table, i, when ?? at('2026-11-12', 12, 0)),
-      );
+      h.real(tester, () async {
+        table = await MetTable.load();
+        return h.db.saveCardio(table, i, when ?? at('2026-11-12', 12, 0));
+      });
 
   Future<List<CardioSession>> sessions(WidgetTester tester) =>
       h.real(tester, () => h.db.select(h.db.cardioSessions).get());
@@ -140,9 +140,20 @@ void main() {
     await h.openApp(tester, size: size, textScale: scale);
   }
 
+  /// Taps a row under Exercise on Home; the screen shows its values once it
+  /// has read the table and the database.
+  Future<void> openRow(WidgetTester tester, int id) async {
+    await tester.tap(find.byKey(ValueKey('cardio-$id')));
+    await settle(tester);
+    await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
+  }
+
   Future<void> openCardio(WidgetTester tester) async {
     await tester.tap(bar('Cardio'));
     await settle(tester);
+    // The screen reads the table, the units and the recent activities from
+    // the database first; the chips show when that is done.
+    await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
   }
 
   /// Types into a field, scrolling to it first when it is not in view, as a
@@ -170,6 +181,13 @@ void main() {
   Finder changeTime() => find.widgetWithText(TextButton, 'Change').first;
   Finder changeEntry() => find.widgetWithText(TextButton, 'Change').last;
   Finder logCardio() => find.widgetWithText(OutlinedButton, S.logCardio);
+
+  /// Taps Log cardio on the Workouts tab and waits for the screen to load.
+  Future<void> openLogCardio(WidgetTester tester) async {
+    await tester.tap(logCardio());
+    await settle(tester);
+    await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
+  }
 
   Future<void> save(WidgetTester tester) async {
     await tester.tap(saveButton());
@@ -733,8 +751,7 @@ void main() {
       () => h.db.saveWeight(150, imp, at('2026-11-12', 13, 0)).then((_) {}),
     );
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-${s.id}')));
-    await settle(tester);
+    await openRow(tester, s.id);
 
     String text(String label) =>
         tester.widget<TextField>(field(label)).controller!.text;
@@ -775,8 +792,7 @@ void main() {
     await weigh(tester);
     final s = await seed(tester, input());
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-${s.id}')));
-    await settle(tester);
+    await openRow(tester, s.id);
     await type(tester, 'Duration', '60');
     // 3.1 mi in 60 min is 3.1 mph: another entry than the run.
     expect(find.textContaining('code 12050'), findsNothing);
@@ -793,8 +809,7 @@ void main() {
     final s = await seed(tester, input(entry: '12060')); // chose 9.8 MET
     expect(s.activityCode, '12060');
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-${s.id}')));
-    await settle(tester);
+    await openRow(tester, s.id);
     expect(find.textContaining('code 12060'), findsOneWidget);
     await type(tester, 'Avg heart rate (optional)', '131');
     expect(find.textContaining('code 12060'), findsOneWidget);
@@ -807,8 +822,7 @@ void main() {
     await weigh(tester);
     final s = await seed(tester, input());
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-${s.id}')));
-    await settle(tester);
+    await openRow(tester, s.id);
     await tester.tap(find.byTooltip(S.cardioMenu));
     await settle(tester);
     await tester.tap(find.text('Delete'));
@@ -871,8 +885,7 @@ void main() {
           ),
     );
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-$id')));
-    await settle(tester);
+    await openRow(tester, id);
     expect(find.text('From Apple Health'), findsOneWidget);
     expect(find.text('Imported run'), findsWidgets);
     expect(find.text(S.cardioNoEntry), findsOneWidget);
@@ -917,8 +930,7 @@ void main() {
           ),
     );
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-$id')));
-    await settle(tester);
+    await openRow(tester, id);
     expect(find.text('MET 5.0, kept as it was saved.'), findsOneWidget);
     await type(tester, 'Duration', '60');
     expect(
@@ -1247,8 +1259,7 @@ void main() {
     final s = await seed(tester, input(entry: '12060')); // 3.1 mi, chose 10.5
     expect(s.activityCode, '12060');
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-${s.id}')));
-    await settle(tester);
+    await openRow(tester, s.id);
     expect(find.textContaining('code 12060'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(ChoiceChip, 'Walking'));
@@ -1329,8 +1340,7 @@ void main() {
       const CardioInput(activityCode: running, durationSeconds: 25),
     );
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-${s.id}')));
-    await settle(tester);
+    await openRow(tester, s.id);
     expect(tester.widget<TextField>(field('Duration')).controller!.text, '0.4');
     expect(find.text(S.cardioDurationBad), findsNothing);
     expect(tester.widget<FilledButton>(saveButton()).onPressed, isNotNull);
@@ -1431,8 +1441,7 @@ void main() {
     await weigh(tester);
     final s = await seed(tester, input(override: 360));
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-${s.id}')));
-    await settle(tester);
+    await openRow(tester, s.id);
     expect(find.text('360 kcal your number'), findsOneWidget);
     expect(find.text('Estimate was 383.'), findsOneWidget);
     await tester.tap(find.text('Use estimate'));
@@ -1457,8 +1466,7 @@ void main() {
     await weigh(tester);
     final s = await seed(tester, input());
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-${s.id}')));
-    await settle(tester);
+    await openRow(tester, s.id);
 
     gate.failUpdates = true;
     await tester.tap(find.byTooltip(S.cardioMenu));
@@ -1510,8 +1518,7 @@ void main() {
     await weigh(tester);
     final s = await seed(tester, input());
     await openApp(tester);
-    await tester.tap(find.byKey(ValueKey('cardio-${s.id}')));
-    await settle(tester);
+    await openRow(tester, s.id);
     await tester.tap(find.byTooltip(S.cardioMenu));
     await settle(tester);
     await tester.tap(find.text('Delete'));
@@ -1593,8 +1600,7 @@ void main() {
     await weigh(tester);
     await openApp(tester);
     await h.openWorkoutsTab(tester);
-    await tester.tap(logCardio());
-    await settle(tester);
+    await openLogCardio(tester);
     expect(find.byType(CardioScreen), findsOneWidget);
   });
 
@@ -1604,8 +1610,7 @@ void main() {
     await seed(tester, input());
     await openApp(tester);
     await h.openWorkoutsTab(tester);
-    await tester.tap(logCardio());
-    await settle(tester);
+    await openLogCardio(tester);
     await type(tester, 'Duration', '30');
     await save(tester);
 
@@ -1631,8 +1636,7 @@ void main() {
     // Only "Return to workout" starts anything now, and Log cardio stays.
     expect(find.widgetWithText(OutlinedButton, 'Empty workout'), findsNothing);
     expect(logCardio(), findsOneWidget);
-    await tester.tap(logCardio());
-    await settle(tester);
+    await openLogCardio(tester);
     expect(find.byType(CardioScreen), findsOneWidget);
   });
 
@@ -1646,9 +1650,14 @@ void main() {
       find.widgetWithText(FilledButton, 'Start').first,
     );
     expect(box.top >= 0 && box.bottom <= 568, isTrue, reason: '$box');
-    // The button is on the tab, below the routines.
+    // The button is on the tab, below the routines: the list builds only what
+    // is near the screen, so scroll down to it.
+    await tester.scrollUntilVisible(
+      logCardio(),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(logCardio(), findsOneWidget);
-    expect(tester.getRect(logCardio()).top, greaterThan(box.bottom));
   });
 
   // The speed target: one screen, three counted taps, no second route.

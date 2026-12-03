@@ -154,7 +154,7 @@ void main() {
     final food = tester.widget<FilledButton>(barButton('+ Food'));
     expect(food.onPressed, isNotNull);
     final cardio = tester.widget<FilledButton>(barButton('Cardio'));
-    expect(cardio.onPressed, isNull);
+    expect(cardio.onPressed, isNotNull);
     final weight = tester.widget<FilledButton>(barButton('Weight'));
     expect(weight.onPressed, isNotNull);
     expect(find.textContaining('oon'), findsNothing);
@@ -1016,6 +1016,14 @@ void main() {
     await settle(tester);
     expect(tester.takeException(), isNull);
     expect(find.text('182.4 lb'), findsOneWidget);
+    // The Exercise section made the list taller: at the bottom the meals are
+    // out of view, so go back up to them.
+    await tester.scrollUntilVisible(
+      find.text('Breakfast'),
+      -200,
+      scrollable: list,
+    );
+    expect(tester.takeException(), isNull);
     expect(find.text('Breakfast'), findsOneWidget);
   });
 

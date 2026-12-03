@@ -871,7 +871,10 @@ class _CardioScreenState extends State<CardioScreen>
         );
       // The unit is a Text beside the field, as in the weight sheet, so it
       // shows on an empty field too (a suffix hides until the field has focus).
+      // Keyed, so the field (and its focus) survives the rows above it
+      // appearing when the table has loaded.
       return Padding(
+        key: ValueKey('field-$label'),
         padding: const EdgeInsets.only(top: 12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
