@@ -2,9 +2,11 @@
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
 import 'dart:convert';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:drift/drift.dart' show DriftSqlType, GeneratedColumn;
+import 'package:drift/drift.dart' show DriftSqlType;
 import 'package:drift/native.dart';
 
 import '../app_info.dart';
@@ -151,9 +153,76 @@ String _csvField(Object? value) {
   return '"${s.replaceAll('"', '""')}"';
 }
 
+/// What the checks need to know about a column. Plain values, so it can be
+/// sent to another isolate (a GeneratedColumn cannot).
+typedef _Col = ({
+  DriftSqlType type,
+  bool nullable,
+  bool required,
+  bool autoIncrement,
+});
+
+/// Every table and its columns, from the database's own schema.
+typedef _Schema = ({int version, Map<String, Map<String, _Col>> tables});
+
+/// The rows of a checked file, per table, plus when it was made.
+typedef _Checked = ({
+  Map<String, List<Map<String, Object?>>> tables,
+  DateTime? exportedAt,
+});
+
+_Schema _schemaOf(AppDatabase db) => (
+  version: db.schemaVersion,
+  tables: {
+    for (final t in db.allTables)
+      t.actualTableName: {
+        for (final c in t.$columns)
+          c.name: (
+            type: c.type as DriftSqlType,
+            nullable: c.$nullable,
+            required: c.requiredDuringInsert,
+            autoIncrement: c.hasAutoIncrement,
+          ),
+      },
+  },
+);
+
+/// Any failure but a refusal becomes [ImportProblem.failed], so callers only
+/// ever see an [ImportException]. The cause is not passed on: constraint
+/// errors can quote values.
+Future<T> _refusing<T>(Future<T> Function() run) async {
+  try {
+    return await run();
+  } on ImportException {
+    rethrow;
+  } catch (_) {
+    throw ImportException(
+      'The file could not be imported. Your data was not changed.',
+      ImportProblem.failed,
+    );
+  }
+}
+
+/// The file's bytes, in a form that moves to another isolate without a second
+/// copy.
+TransferableTypedData _moveable(List<int> bytes) =>
+    TransferableTypedData.fromList([
+      bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+    ]);
+
+/// Unzips, decodes and checks a file on another isolate, so a big backup never
+/// blocks the screen. The rows come back by move, not by copy.
+Future<_Checked> _validateOffMain(_Schema schema, List<int> bytes, int max) {
+  final moved = _moveable(bytes);
+  return Isolate.run(
+    () => _validate(schema, moved.materialize().asUint8List(), max),
+  );
+}
+
 /// Replaces all user data with the contents of an export file. The file is
-/// fully checked first, and the write is one transaction, so on any failure
-/// the database is left exactly as it was. Throws only [ImportException].
+/// fully checked first (off the main isolate), and the write is one
+/// transaction, so on any failure the database is left exactly as it was.
+/// Throws only [ImportException].
 ///
 /// The settings in [deviceOnlySettingKeys] describe this phone, so they are
 /// never taken from the file and this phone keeps its own values.
@@ -161,64 +230,62 @@ Future<void> importArchive(
   AppDatabase db,
   List<int> bytes, {
   int maxBytes = _maxBytes,
-}) async {
-  await _import(db, bytes, maxBytes);
-}
+}) => _refusing(() async {
+  final checked = await _validateOffMain(_schemaOf(db), bytes, maxBytes);
+  await _write(db, checked.tables);
+});
 
-/// Runs the whole import into [db] and returns when the file says it was made.
-/// The one code path for [importArchive] and [checkExport].
-Future<DateTime?> _import(AppDatabase db, List<int> bytes, int maxBytes) async {
-  try {
-    final checked = _validate(db, bytes, maxBytes);
-    final tables = checked.tables;
-    tables['settings']!.removeWhere(
-      (r) => deviceOnlySettingKeys.contains(r['key']),
-    );
-    await db.transaction(() async {
-      await db.customStatement('PRAGMA defer_foreign_keys = ON');
-      // This phone's own device-only settings go back in after the wipe.
-      for (final s in await db.select(db.settings).get()) {
-        if (deviceOnlySettingKeys.contains(s.key)) {
-          tables['settings']!.add({'key': s.key, 'value': s.value});
-        }
+/// Rows per batch. The write waits between batches, so the screen is not
+/// blocked while a big backup is turned into statements.
+const _batchRows = 5000;
+
+/// Writes checked rows in one transaction: all or nothing.
+Future<void> _write(
+  AppDatabase db,
+  Map<String, List<Map<String, Object?>>> tables,
+) async {
+  tables['settings']!.removeWhere(
+    (r) => deviceOnlySettingKeys.contains(r['key']),
+  );
+  await db.transaction(() async {
+    await db.customStatement('PRAGMA defer_foreign_keys = ON');
+    // This phone's own device-only settings go back in after the wipe.
+    for (final s in await db.select(db.settings).get()) {
+      if (deviceOnlySettingKeys.contains(s.key)) {
+        tables['settings']!.add({'key': s.key, 'value': s.value});
       }
-      for (final name in tables.keys) {
-        await db.customStatement('DELETE FROM "$name"');
-      }
-      // A batch reuses one prepared statement per table, far faster than one
-      // awaited statement per row.
-      await db.batch((b) {
-        final sql = <String, String>{};
-        for (final entry in tables.entries) {
-          for (final row in entry.value) {
+    }
+    for (final name in tables.keys) {
+      await db.customStatement('DELETE FROM "$name"');
+    }
+    // A batch reuses one prepared statement per table, far faster than one
+    // awaited statement per row.
+    final sql = <String, String>{};
+    for (final entry in tables.entries) {
+      final rows = entry.value;
+      for (var i = 0; i < rows.length; i += _batchRows) {
+        final chunk = rows.skip(i).take(_batchRows);
+        await db.batch((b) {
+          for (final row in chunk) {
             final names = row.keys.map((k) => '"$k"').join(',');
             final text = sql['${entry.key} $names'] ??=
                 'INSERT INTO "${entry.key}" ($names) VALUES '
                 '(${List.filled(row.length, '?').join(',')})';
             b.customStatement(text, row.values.toList());
           }
-        }
-      });
-      final broken = await db.customSelect('PRAGMA foreign_key_check').get();
-      if (broken.isNotEmpty) {
-        throw ImportException(
-          'The file has records that point to missing records.',
-          ImportProblem.brokenLinks,
-        );
+        });
       }
-    });
-    // The writes above bypass drift's own tracking, so tell open streams.
-    db.markTablesUpdated(db.allTables);
-    return checked.exportedAt;
-  } on ImportException {
-    rethrow;
-  } catch (_) {
-    // Constraint errors can quote values, so the cause is not passed on.
-    throw ImportException(
-      'The file could not be imported. Your data was not changed.',
-      ImportProblem.failed,
-    );
-  }
+    }
+    final broken = await db.customSelect('PRAGMA foreign_key_check').get();
+    if (broken.isNotEmpty) {
+      throw ImportException(
+        'The file has records that point to missing records.',
+        ImportProblem.brokenLinks,
+      );
+    }
+  });
+  // The writes above bypass drift's own tracking, so tell open streams.
+  db.markTablesUpdated(db.allTables);
 }
 
 /// How many of each thing a Daybook export file holds, or Daybook holds now.
@@ -248,22 +315,35 @@ class ExportCheck {
   final DataCounts counts;
 }
 
-/// Says whether a file will import, and what is in it. It runs the real import
-/// into a throwaway in-memory database, so a file this accepts imports and a
-/// file it refuses throws the same [ImportException] [importArchive] would.
-/// The user's database is not involved.
-Future<ExportCheck> checkExport(
-  List<int> bytes, {
-  int maxBytes = _maxBytes,
-}) async {
-  final scratch = AppDatabase(NativeDatabase.memory());
-  try {
-    final at = await _import(scratch, bytes, maxBytes);
-    return ExportCheck(at, await currentDataCounts(scratch));
-  } finally {
-    await scratch.close();
-  }
-}
+/// Says whether a file will import, and what is in it. It runs the real check
+/// and write into a throwaway in-memory database, on another isolate, so a file
+/// this accepts imports and a file it refuses throws the same
+/// [ImportException] [importArchive] would. The user's database is not
+/// involved and the screen is not blocked.
+Future<ExportCheck> checkExport(List<int> bytes, {int maxBytes = _maxBytes}) =>
+    _refusing(() {
+      final moved = _moveable(bytes);
+      return Isolate.run(
+        () => _checkHere(moved.materialize().asUint8List(), maxBytes),
+      );
+    });
+
+/// [checkExport] on whatever isolate it is called on.
+Future<ExportCheck> _checkHere(List<int> bytes, int maxBytes) => _refusing(
+  () async {
+    final scratch = AppDatabase(NativeDatabase.memory());
+    try {
+      final checked = _validate(_schemaOf(scratch), bytes, maxBytes);
+      await _write(scratch, checked.tables);
+      return ExportCheck(checked.exportedAt, await currentDataCounts(scratch));
+    } finally {
+      // An error closing must not replace the real result.
+      try {
+        await scratch.close();
+      } catch (_) {}
+    }
+  },
+);
 
 /// The same counts for what is in the database now.
 Future<DataCounts> currentDataCounts(AppDatabase db) async {
@@ -283,12 +363,14 @@ Future<DataCounts> currentDataCounts(AppDatabase db) async {
 /// Returns the rows to import for every table in the database (empty if the
 /// file has none). Table and column names are checked against the schema, so
 /// they are safe to quote into SQL.
-({Map<String, List<Map<String, Object?>>> tables, DateTime? exportedAt})
-_validate(AppDatabase db, List<int> bytes, int maxBytes) {
+_Checked _validate(_Schema schema, List<int> bytes, int maxBytes) {
   Never bad(ImportProblem p, String why) => throw ImportException(why, p);
 
   if (bytes.length > maxBytes) {
-    bad(ImportProblem.tooLarge, 'This file is too large to be a $appName export.');
+    bad(
+      ImportProblem.tooLarge,
+      'This file is too large to be a $appName export.',
+    );
   }
   final Archive archive;
   try {
@@ -303,12 +385,15 @@ _validate(AppDatabase db, List<int> bytes, int maxBytes) {
 
   // The size the zip itself declares, read before anything is inflated.
   if (file.size > maxBytes) {
-    bad(ImportProblem.tooLarge, 'This file is too large to be a $appName export.');
+    bad(
+      ImportProblem.tooLarge,
+      'This file is too large to be a $appName export.',
+    );
   }
 
   final Object? doc;
   try {
-    doc = jsonDecode(utf8.decode(file.content));
+    doc = json.fuse(utf8).decode(file.content);
   } catch (_) {
     bad(ImportProblem.damaged, 'The export file is damaged.');
   }
@@ -321,9 +406,11 @@ _validate(AppDatabase db, List<int> bytes, int maxBytes) {
       'This export file has a format this version of $appName cannot read.',
     );
   }
-  final schema = doc['schemaVersion'];
-  if (schema is! int) bad(ImportProblem.damaged, 'The export file is damaged.');
-  if (schema > db.schemaVersion) {
+  final fileSchema = doc['schemaVersion'];
+  if (fileSchema is! int) {
+    bad(ImportProblem.damaged, 'The export file is damaged.');
+  }
+  if (fileSchema > schema.version) {
     bad(
       ImportProblem.newerVersion,
       'This file was made by a newer version of $appName. Update the app and try again.',
@@ -333,7 +420,7 @@ _validate(AppDatabase db, List<int> bytes, int maxBytes) {
   // the step that reads older backups (import into a database at the file's
   // version, then upgrade it); until then an older file is refused, not
   // inserted as it is.
-  if (schema != db.schemaVersion) {
+  if (fileSchema != schema.version) {
     bad(
       ImportProblem.unsupportedFormat,
       'This export file has a format this version of $appName cannot read.',
@@ -342,10 +429,7 @@ _validate(AppDatabase db, List<int> bytes, int maxBytes) {
   final given = doc['tables'];
   if (given is! Map) bad(ImportProblem.damaged, 'The export file is damaged.');
 
-  final known = {
-    for (final t in db.allTables)
-      t.actualTableName: {for (final c in t.$columns) c.name: c},
-  };
+  final known = schema.tables;
   final result = {
     for (final name in known.keys) name: <Map<String, Object?>>[],
   };
@@ -364,6 +448,10 @@ _validate(AppDatabase db, List<int> bytes, int maxBytes) {
     if (rows is! List) {
       bad(ImportProblem.damaged, 'The export file is damaged.');
     }
+    final required = [
+      for (final c in columns.entries)
+        if (c.value.required) c.key,
+    ];
     for (final row in rows) {
       if (row is! Map) {
         bad(ImportProblem.damaged, 'The export file is damaged.');
@@ -380,7 +468,7 @@ _validate(AppDatabase db, List<int> bytes, int maxBytes) {
           bad(ImportProblem.damaged, 'The export file is damaged.');
         }
         final id = cell.value;
-        if (column.hasAutoIncrement && id is int && (id < 1 || id > _maxId)) {
+        if (column.autoIncrement && id is int && (id < 1 || id > _maxId)) {
           bad(
             ImportProblem.badValues,
             'The export file has values $appName cannot use.',
@@ -389,12 +477,13 @@ _validate(AppDatabase db, List<int> bytes, int maxBytes) {
       }
       // A row with no value for a column that has no default would fail at
       // the write.
-      if (columns.values.any(
-        (c) => c.requiredDuringInsert && !row.containsKey(c.name),
-      )) {
-        bad(ImportProblem.damaged, 'The export file is damaged.');
+      for (final name in required) {
+        if (!row.containsKey(name)) {
+          bad(ImportProblem.damaged, 'The export file is damaged.');
+        }
       }
-      result[entry.key]!.add(Map<String, Object?>.from(row));
+      // jsonDecode made this map, so it is used as it is, not copied.
+      result[entry.key]!.add(row as Map<String, Object?>);
     }
   }
   _checkRows(result, bad);
@@ -479,8 +568,8 @@ void _checkRows(
 
 /// Whether [v] is a legal value for [column]. SQLite would accept anything,
 /// but typed reads later would crash or truncate.
-bool _fits(GeneratedColumn column, Object? v) {
-  if (v == null) return column.$nullable;
+bool _fits(_Col column, Object? v) {
+  if (v == null) return column.nullable;
   switch (column.type) {
     case DriftSqlType.int:
       return v is int;
