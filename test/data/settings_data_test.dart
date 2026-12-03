@@ -436,6 +436,34 @@ void main() {
       expect((await db.defaultMealSlot(0)).name, 'Lunch');
     });
 
+    test('the 12:00 am rule of an archived slot takes the slot of the next rule', () async {
+      // Dinner first, so "the first slot" and "the next rule's slot" differ.
+      await db.reorderMealSlots([
+        await idOf('Dinner'),
+        await idOf('Breakfast'),
+        await idOf('Lunch'),
+        await idOf('Snack'),
+      ]);
+      await db.archiveMealSlot(await idOf('Breakfast'));
+      expect((await rules()).first, (0, 'Lunch'));
+      expect((await db.defaultMealSlot(0)).name, 'Lunch');
+      expect((await db.defaultMealSlot(10 * 60 + 29)).name, 'Lunch');
+    });
+
+    test('with no other rule the 12:00 am rule takes the first slot left', () async {
+      for (final m in [630, 870, 1020, 1260]) {
+        await db.removeMealSlotRule(m);
+      }
+      await db.reorderMealSlots([
+        await idOf('Dinner'),
+        await idOf('Breakfast'),
+        await idOf('Lunch'),
+        await idOf('Snack'),
+      ]);
+      await db.archiveMealSlot(await idOf('Breakfast'));
+      expect(await rules(), [(0, 'Dinner')]);
+    });
+
     test('the rules watch emits again after each change', () async {
       final seen = <List<int>>[];
       final sub = db.watchMealSlotRules().listen(

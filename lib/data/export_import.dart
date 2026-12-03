@@ -5,10 +5,12 @@ import 'dart:convert';
 
 import 'package:archive/archive.dart';
 import 'package:drift/drift.dart' show DriftSqlType, GeneratedColumn;
+import 'package:drift/native.dart';
 
 import '../app_info.dart';
 import '../clock.dart';
 import 'database.dart';
+import 'settings_data.dart' show deviceOnlySettingKeys;
 
 /// Why a file was refused, for a screen that words it its own way.
 enum ImportProblem {
@@ -36,6 +38,9 @@ enum ImportProblem {
   /// A record that points to a record not in the file.
   brokenLinks,
 
+  /// The zip or the data in it is bigger than this app will open.
+  tooLarge,
+
   /// The file passed the checks but the write failed. Nothing changed.
   failed,
 }
@@ -53,6 +58,13 @@ class ImportException implements Exception {
 
 const _format = 'daybook-export';
 const _formatVersion = 1;
+
+/// The most this app opens: the zip itself, and daybook.json once inflated.
+/// Three years of heavy logging is about 100 MB.
+const _maxBytes = 256 * 1024 * 1024;
+
+/// Autoincrement ids must stay exact in JSON readers that use doubles.
+const _maxId = 9007199254740992; // 2^53
 
 const _readme =
     '''This file is an export of your $appName data.
@@ -141,29 +153,52 @@ String _csvField(Object? value) {
 
 /// Replaces all user data with the contents of an export file. The file is
 /// fully checked first, and the write is one transaction, so on any failure
-/// the database is left exactly as it was.
+/// the database is left exactly as it was. Throws only [ImportException].
 ///
-/// Two things are not carried over. The setting `rest_alert` is left out, so
-/// it is off afterwards (this phone may never have allowed notifications). And
-/// if the file has more than one workout without an end time, only the latest
-/// stays running and the others are ended at their last logged set (or their
-/// start), because the app runs one workout at a time.
-Future<void> importArchive(AppDatabase db, List<int> bytes) async {
-  final tables = _validate(db, bytes).tables;
-  tables['settings']!.removeWhere((r) => r['key'] == 'rest_alert');
-  _endExtraRunningWorkouts(tables);
+/// The settings in [deviceOnlySettingKeys] describe this phone, so they are
+/// never taken from the file and this phone keeps its own values.
+Future<void> importArchive(
+  AppDatabase db,
+  List<int> bytes, {
+  int maxBytes = _maxBytes,
+}) async {
+  await _import(db, bytes, maxBytes);
+}
 
+/// Runs the whole import into [db] and returns when the file says it was made.
+/// The one code path for [importArchive] and [checkExport].
+Future<DateTime?> _import(AppDatabase db, List<int> bytes, int maxBytes) async {
   try {
+    final checked = _validate(db, bytes, maxBytes);
+    final tables = checked.tables;
+    tables['settings']!.removeWhere(
+      (r) => deviceOnlySettingKeys.contains(r['key']),
+    );
     await db.transaction(() async {
       await db.customStatement('PRAGMA defer_foreign_keys = ON');
+      // This phone's own device-only settings go back in after the wipe.
+      for (final s in await db.select(db.settings).get()) {
+        if (deviceOnlySettingKeys.contains(s.key)) {
+          tables['settings']!.add({'key': s.key, 'value': s.value});
+        }
+      }
       for (final name in tables.keys) {
         await db.customStatement('DELETE FROM "$name"');
       }
-      for (final entry in tables.entries) {
-        for (final row in entry.value) {
-          await _insert(db, entry.key, row);
+      // A batch reuses one prepared statement per table, far faster than one
+      // awaited statement per row.
+      await db.batch((b) {
+        final sql = <String, String>{};
+        for (final entry in tables.entries) {
+          for (final row in entry.value) {
+            final names = row.keys.map((k) => '"$k"').join(',');
+            final text = sql['${entry.key} $names'] ??=
+                'INSERT INTO "${entry.key}" ($names) VALUES '
+                '(${List.filled(row.length, '?').join(',')})';
+            b.customStatement(text, row.values.toList());
+          }
         }
-      }
+      });
       final broken = await db.customSelect('PRAGMA foreign_key_check').get();
       if (broken.isNotEmpty) {
         throw ImportException(
@@ -174,6 +209,7 @@ Future<void> importArchive(AppDatabase db, List<int> bytes) async {
     });
     // The writes above bypass drift's own tracking, so tell open streams.
     db.markTablesUpdated(db.allTables);
+    return checked.exportedAt;
   } on ImportException {
     rethrow;
   } catch (_) {
@@ -212,23 +248,21 @@ class ExportCheck {
   final DataCounts counts;
 }
 
-/// Reads an export file without writing anything. It runs every check that
-/// [importArchive] runs before it writes, so a file this accepts imports, and
-/// a file it refuses throws an [ImportException] with a reason.
-ExportCheck checkExport(AppDatabase db, List<int> bytes) {
-  final checked = _validate(db, bytes);
-  final t = checked.tables;
-  int live(String table) =>
-      t[table]!.where((r) => r['deleted_at_ms'] == null).length;
-  return ExportCheck(
-    checked.exportedAt,
-    DataCounts(
-      meals: t['meals']!.length,
-      weighIns: live('weight_entries'),
-      workouts: t['workouts']!.length,
-      cardioSessions: live('cardio_sessions'),
-    ),
-  );
+/// Says whether a file will import, and what is in it. It runs the real import
+/// into a throwaway in-memory database, so a file this accepts imports and a
+/// file it refuses throws the same [ImportException] [importArchive] would.
+/// The user's database is not involved.
+Future<ExportCheck> checkExport(
+  List<int> bytes, {
+  int maxBytes = _maxBytes,
+}) async {
+  final scratch = AppDatabase(NativeDatabase.memory());
+  try {
+    final at = await _import(scratch, bytes, maxBytes);
+    return ExportCheck(at, await currentDataCounts(scratch));
+  } finally {
+    await scratch.close();
+  }
 }
 
 /// The same counts for what is in the database now.
@@ -246,47 +280,16 @@ Future<DataCounts> currentDataCounts(AppDatabase db) async {
   );
 }
 
-void _endExtraRunningWorkouts(Map<String, List<Map<String, Object?>>> t) {
-  final running = [
-    for (final w in t['workouts']!)
-      if (w['ended_at_ms'] == null) w,
-  ];
-  if (running.length < 2) return;
-  // The latest start stays running, the later row in the file on a tie.
-  var keep = running.first;
-  for (final w in running) {
-    if ((w['started_at_ms'] as num) >= (keep['started_at_ms'] as num)) keep = w;
-  }
-  for (final w in running) {
-    if (identical(w, keep)) continue;
-    var end = (w['started_at_ms'] as num).toInt();
-    for (final s in t['workout_sets']!) {
-      final done = s['completed_at_ms'];
-      if (s['workout_id'] == w['id'] && done is int && done > end) end = done;
-    }
-    w['ended_at_ms'] = end;
-  }
-}
-
-Future<void> _insert(AppDatabase db, String table, Map<String, Object?> row) {
-  if (row.isEmpty) {
-    return db.customStatement('INSERT INTO "$table" DEFAULT VALUES');
-  }
-  final names = row.keys.map((k) => '"$k"').join(',');
-  final marks = List.filled(row.length, '?').join(',');
-  return db.customStatement(
-    'INSERT INTO "$table" ($names) VALUES ($marks)',
-    row.values.toList(),
-  );
-}
-
 /// Returns the rows to import for every table in the database (empty if the
 /// file has none). Table and column names are checked against the schema, so
 /// they are safe to quote into SQL.
 ({Map<String, List<Map<String, Object?>>> tables, DateTime? exportedAt})
-_validate(AppDatabase db, List<int> bytes) {
+_validate(AppDatabase db, List<int> bytes, int maxBytes) {
   Never bad(ImportProblem p, String why) => throw ImportException(why, p);
 
+  if (bytes.length > maxBytes) {
+    bad(ImportProblem.tooLarge, 'This file is too large to be a $appName export.');
+  }
   final Archive archive;
   try {
     archive = ZipDecoder().decodeBytes(bytes);
@@ -296,6 +299,11 @@ _validate(AppDatabase db, List<int> bytes) {
   final file = archive.findFile('daybook.json');
   if (file == null) {
     bad(ImportProblem.notExport, 'This is not a $appName export file.');
+  }
+
+  // The size the zip itself declares, read before anything is inflated.
+  if (file.size > maxBytes) {
+    bad(ImportProblem.tooLarge, 'This file is too large to be a $appName export.');
   }
 
   final Object? doc;
@@ -314,15 +322,21 @@ _validate(AppDatabase db, List<int> bytes) {
     );
   }
   final schema = doc['schemaVersion'];
-  if (schema is! int || schema < 1) {
-    bad(ImportProblem.damaged, 'The export file is damaged.');
-  }
-  // When the schema goes to v2, older files must be migrated (import into a
-  // database at the file's version, then upgrade it), not inserted as they are.
+  if (schema is! int) bad(ImportProblem.damaged, 'The export file is damaged.');
   if (schema > db.schemaVersion) {
     bad(
       ImportProblem.newerVersion,
       'This file was made by a newer version of $appName. Update the app and try again.',
+    );
+  }
+  // Only the current schema is read. The task that changes the schema must add
+  // the step that reads older backups (import into a database at the file's
+  // version, then upgrade it); until then an older file is refused, not
+  // inserted as it is.
+  if (schema != db.schemaVersion) {
+    bad(
+      ImportProblem.unsupportedFormat,
+      'This export file has a format this version of $appName cannot read.',
     );
   }
   final given = doc['tables'];
@@ -365,6 +379,20 @@ _validate(AppDatabase db, List<int> bytes) {
         if (!_fits(column, cell.value)) {
           bad(ImportProblem.damaged, 'The export file is damaged.');
         }
+        final id = cell.value;
+        if (column.hasAutoIncrement && id is int && (id < 1 || id > _maxId)) {
+          bad(
+            ImportProblem.badValues,
+            'The export file has values $appName cannot use.',
+          );
+        }
+      }
+      // A row with no value for a column that has no default would fail at
+      // the write.
+      if (columns.values.any(
+        (c) => c.requiredDuringInsert && !row.containsKey(c.name),
+      )) {
+        bad(ImportProblem.damaged, 'The export file is damaged.');
       }
       result[entry.key]!.add(Map<String, Object?>.from(row));
     }
@@ -403,6 +431,36 @@ void _checkRows(
       values();
     }
   }
+  // The app needs a slot to log into.
+  if (!t['meal_slots']!.any((s) => (s['archived'] ?? 0) == 0)) values();
+  for (final r in t['meal_slot_rules']!) {
+    final m = r['start_minute'];
+    if (m is int && (m < 0 || m > 1439)) values();
+  }
+  // The app starts one workout at a time and never leaves two running.
+  if (t['workouts']!.where((w) => w['ended_at_ms'] == null).length > 1) {
+    values();
+  }
+  bool negative(Object? v) => v is num && v < 0;
+  for (final table in ['workouts', 'cardio_sessions']) {
+    for (final r in t[table]!) {
+      // A deleted cardio session is never shown or counted.
+      if (r['deleted_at_ms'] != null) continue;
+      if (negative(r['kcal_estimated']) || negative(r['kcal_override'])) {
+        values();
+      }
+      final d = r['duration_seconds'];
+      if (table == 'cardio_sessions' && d is num && d <= 0) values();
+    }
+  }
+  for (final r in t['workout_sets']!) {
+    if (negative(r['reps']) || negative(r['weight_kg'])) values();
+  }
+  for (final table in ['meal_entries', 'saved_meal_items']) {
+    for (final r in t[table]!) {
+      if (negative(r['quantity'])) values();
+    }
+  }
   void links(String child, String column, String parent) {
     final ids = {for (final p in t[parent]!) p['id']};
     for (final c in t[child]!) {
@@ -425,8 +483,9 @@ bool _fits(GeneratedColumn column, Object? v) {
   if (v == null) return column.$nullable;
   switch (column.type) {
     case DriftSqlType.int:
-    case DriftSqlType.bool:
       return v is int;
+    case DriftSqlType.bool:
+      return v == 0 || v == 1;
     case DriftSqlType.double:
       // Infinity can be written as 1e999 and would break the maths later.
       return v is num && v.isFinite;

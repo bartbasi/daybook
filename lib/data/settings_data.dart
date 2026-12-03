@@ -8,6 +8,12 @@ import '../util/units.dart';
 import 'database.dart';
 import 'food_data.dart' show liveQuery;
 
+/// Settings that describe this phone, not the user's data. An import never
+/// takes these from a file and keeps this phone's own values. Export still
+/// writes them. Add a key here when a setting is about this device (what it
+/// allowed, what it is connected to).
+const deviceOnlySettingKeys = ['rest_alert'];
+
 extension SettingsData on AppDatabase {
   UnitSystem _unitsOf(Setting? row) =>
       row?.value == 'metric' ? UnitSystem.metric : UnitSystem.imperial;
@@ -136,8 +142,9 @@ extension SettingsData on AppDatabase {
 
   /// Hides a slot from pickers and from the default times. Its meals stay and
   /// keep its name. Its time rules are removed (the previous rule then runs
-  /// longer); if the 12:00 am rule was its, that one points at the first slot
-  /// left instead, so the day always has a rule. The last slot that is not
+  /// longer); if the 12:00 am rule was its, that one points at the slot of the
+  /// next rule, or the first slot left if there is none, so the day always has
+  /// a rule. The last slot that is not
   /// archived cannot be archived. Returns the slots left, in order.
   Future<List<MealSlot>> archiveMealSlot(int id) => transaction(() async {
     await _activeSlot(id);
@@ -152,8 +159,17 @@ extension SettingsData on AppDatabase {
           (r) => r.slotId.equals(id) & r.startMinute.isBiggerThanValue(0),
         ))
         .go();
+    // The next rule's slot now starts at midnight.
+    final next =
+        await (select(mealSlotRules)
+              ..where((r) => r.startMinute.isBiggerThanValue(0))
+              ..orderBy([(r) => OrderingTerm.asc(r.startMinute)])
+              ..limit(1))
+            .getSingleOrNull();
     await (update(mealSlotRules)..where((r) => r.slotId.equals(id))).write(
-      MealSlotRulesCompanion(slotId: Value((await _activeSlots()).first.id)),
+      MealSlotRulesCompanion(
+        slotId: Value(next?.slotId ?? (await _activeSlots()).first.id),
+      ),
     );
     return _activeSlots();
   });
