@@ -125,6 +125,8 @@ class _DaybookAppState extends State<DaybookApp> {
       _parser.begin();
       // Does nothing at all unless the user turned health sync on.
       unawaited(_health.readIfDue());
+      // What an interrupted file pick left behind does not wait for Settings.
+      unawaited(widget.backupFiles.tidy().catchError((Object _) {}));
     });
   }
 
@@ -368,8 +370,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) {
-          // A tab's message does not follow the user to another tab.
-          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          // A tab's message does not follow the user to another tab. All of
+          // them: hiding only the current one leaves a queued Undo behind.
+          ScaffoldMessenger.of(context).clearSnackBars();
           setState(() {
             _index = i;
             if (i == _workouts) _workoutsOpened = true;

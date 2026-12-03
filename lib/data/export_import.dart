@@ -116,12 +116,18 @@ Future<List<int>> exportArchive(
       if (!finished.isCompleted) finished.complete(null);
     }
   });
-  final worker = await Isolate.spawn<SendPort>(
-    _exportWorker,
-    fromWorker.sendPort,
-    onExit: fromWorker.sendPort,
-    onError: fromWorker.sendPort,
-  );
+  final Isolate worker;
+  try {
+    worker = await Isolate.spawn<SendPort>(
+      _exportWorker,
+      fromWorker.sendPort,
+      onExit: fromWorker.sendPort,
+      onError: fromWorker.sendPort,
+    );
+  } catch (_) {
+    fromWorker.close();
+    rethrow;
+  }
   try {
     await ready.future;
     final out = toWorker;
@@ -138,8 +144,14 @@ Future<List<int>> exportArchive(
       for (final t in db.allTables) {
         final name = t.actualTableName;
         out.send(['table', name, [for (final c in t.$columns) c.name]]);
-        var after = -1;
+        // From the smallest 64-bit integer: a key can be negative.
+        var after = -0x8000000000000000;
         while (true) {
+          // A worker that already ended without the zip (failed or died) has
+          // nothing to do with the rest: stop reading.
+          if (finished.isCompleted) {
+            throw StateError('The export worker failed.');
+          }
           final rows = await db
               .customSelect(
                 'SELECT rowid AS "$_rowidColumn", * FROM "$name" '

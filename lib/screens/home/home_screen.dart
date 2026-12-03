@@ -116,6 +116,7 @@ class HomeScreenState extends State<HomeScreen> with NoticeState<HomeScreen> {
     // functions share one guard.
     final saved = await showWeightSheet(context);
     if (saved == null || !mounted) return;
+    // This notice's closures read Home's context: never hand it to another screen.
     showNotice(
       Notice(
         () => _weightMessage(saved, AppScope.of(context).clock().localDate),

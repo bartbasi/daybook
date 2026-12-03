@@ -207,6 +207,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     // live above the tabs, so they end first. The tabs' own messages and
     // Undos go when the shell builds them again after the import.
     scope.restTimer?.skip();
+    // Any Undo still showing or queued would act on the imported data.
+    ScaffoldMessenger.of(context).clearSnackBars();
     clearNotice();
     try {
       // No health read may run while the data is replaced.

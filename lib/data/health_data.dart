@@ -154,8 +154,13 @@ class HealthSyncer {
   // True while [holdingReads] runs its work: no read starts meanwhile.
   var _held = false;
 
-  // Completed when the running read ends, for [holdingReads] to wait on.
-  Completer<void>? _ended;
+  // Raised when [holdingReads] begins. A read that began before that never
+  // writes: what it read belongs to the data that is being replaced.
+  var _epoch = 0;
+
+  // The epoch when the running read (all its types, and the refills queued
+  // behind it) began.
+  var _readEpoch = 0;
 
   // Types switched on while a read was running. They are read, 30 days each,
   // when that read ends.
@@ -222,6 +227,7 @@ class HealthSyncer {
   ) async {
     if (_running || _held) return HealthReadResult.all(HealthResult.busy);
     _running = true;
+    _readEpoch = _epoch;
     try {
       final result = await body();
       while (_queued.isNotEmpty) {
@@ -234,20 +240,20 @@ class HealthSyncer {
       return HealthReadResult.all(HealthResult.failed);
     } finally {
       _running = false;
-      _ended?.complete();
-      _ended = null;
     }
   }
 
-  /// Runs [work] with health reads held: a read that is running is waited for,
-  /// and a read asked for meanwhile is refused as busy. An import wraps itself
-  /// in this, so no read writes into the new data or sets a last read time the
-  /// import just cleared.
+  /// Runs [work] with health reads held. It does not wait for a read that is
+  /// running: that read writes nothing when it ends (it began before the hold)
+  /// and reports busy. A read asked for meanwhile is refused as busy. An
+  /// import wraps itself in this, so no read writes into the new data or sets
+  /// a last read time the import just cleared, and a health store call that
+  /// never returns cannot block it.
   Future<T> holdingReads<T>(Future<T> Function() work) async {
     if (_held) throw StateError('Health reads are already held.');
     _held = true;
+    _epoch++;
     try {
-      if (_running) await (_ended ??= Completer<void>()).future;
       return await work();
     } finally {
       _held = false;
@@ -335,6 +341,8 @@ class HealthSyncer {
         ? first
         : last - healthOverlap.inMilliseconds;
 
+    final epoch = _readEpoch;
+
     // The app must stay in front for the whole read. The store is only ever
     // read. Daybook never writes to it, so a record found here can never be
     // one of Daybook's own entries coming back.
@@ -372,6 +380,8 @@ class HealthSyncer {
     var added = 0;
     try {
       await db.transaction(() async {
+        // A hold began during or after the read: write nothing.
+        if (_held || _epoch != epoch) throw const _HeldDuringRead();
         if (type == HealthType.weights) {
           added = await _importWeights(w, now.offsetMinutes, now.utcMs);
         } else {
@@ -387,6 +397,8 @@ class HealthSyncer {
         }
         await db.setHealthLastRead(type, now.utcMs);
       });
+    } on _HeldDuringRead {
+      return const HealthTypeResult(HealthResult.busy);
     } catch (_) {
       return const HealthTypeResult(HealthResult.failed);
     }
@@ -590,4 +602,9 @@ String _plainName(String type) {
   if (type.isEmpty) return 'Workout';
   final words = type.toLowerCase().replaceAll('_', ' ');
   return words[0].toUpperCase() + words.substring(1);
+}
+
+/// Thrown inside a write that must not happen: rolls the transaction back.
+class _HeldDuringRead implements Exception {
+  const _HeldDuringRead();
 }

@@ -244,7 +244,7 @@ void main() {
 
   // B4: a typed goal that is the same on every day with food is shown as on
   // the day. Only a real mean of differing goals is written like an amount.
-  Future<void> sevenSodiumDays(WidgetTester tester) async {
+  Future<void> sevenIronDays(WidgetTester tester) async {
     for (var i = 0; i < 7; i++) {
       await h.seedMeal(tester, '2026-11-0${2 + i}', 1, [
         food('Plate', {Nutrients.energy: 100, Nutrients.iron: 10}),
@@ -260,7 +260,7 @@ void main() {
       from: at('2026-10-18', 8, 0),
       overrides: {Nutrients.iron: 28.5},
     );
-    await sevenSodiumDays(tester);
+    await sevenIronDays(tester);
     await openWeek(tester);
     expect(
       find.descendant(
@@ -289,7 +289,7 @@ void main() {
       from: at('2026-11-07', 8, 0),
       overrides: {Nutrients.iron: 20.5},
     );
-    await sevenSodiumDays(tester);
+    await sevenIronDays(tester);
     await openWeek(tester);
     // Five days at 28.5 and two at 20.5: 183.5 over 7 is 26.21.
     expect(

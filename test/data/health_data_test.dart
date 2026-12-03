@@ -13,7 +13,7 @@ import 'package:daybook/data/settings_data.dart';
 import 'package:daybook/data/weight_data.dart';
 import 'package:daybook/platform/health_sync.dart';
 import 'package:daybook/util/units.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -1252,36 +1252,37 @@ void main() {
       }
     });
 
-    test('an import waits for a read that is running, refuses reads asked for '
-        'meanwhile, and leaves the 30 day refill to the next read', () async {
+    test('an import does not wait for a read that is running; that read '
+        'stores nothing and sets no time when it ends, a read asked for '
+        'meanwhile is refused, and the next read goes back 30 days', () async {
       final bytes = await backupWithSyncOn();
       await turnOn();
       final gate = Completer<void>();
       store.gate = gate.future;
+      store.weights = [weigh('w9', 80, at('2026-11-14', 7, 0))];
       now = Now.fromLocal('2026-11-14', 9 * 60, _cst);
       final running = syncer.readIfDue();
       await Future<void>.delayed(Duration.zero);
-      var started = false;
       HealthResult? asked;
-      final held = syncer.holdingReads(() async {
-        started = true;
+      // The read is still held at the store, and the import goes ahead.
+      await syncer.holdingReads(() async {
         asked = (await syncer.readIfDue()).result;
         await importArchive(db, bytes);
       });
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      // The read is still going, so the import has not begun.
-      expect(started, isFalse);
-      // A read asked for now is refused too, and not queued.
-      expect((await syncer.readIfDue()).result, HealthResult.busy);
-      gate.complete();
-      expect((await running).result, HealthResult.done);
-      await held;
-      expect(started, isTrue);
       expect(asked, HealthResult.busy);
-      // The read that was running did not set a time after the import cleared.
+      // Released after the import: it writes nothing.
+      gate.complete();
+      expect((await running).weights.result, HealthResult.busy);
       final s = await db.getHealthSettings();
       expect(s.weightsLastReadMs, isNull);
       expect(s.workoutsLastReadMs, isNull);
+      final rows = await db
+          .customSelect(
+            'SELECT COUNT(*) AS n FROM weight_entries WHERE source_id = ?',
+            variables: [Variable<String>('w9')],
+          )
+          .getSingle();
+      expect(rows.read<int>('n'), 0);
       // Reads work again, and go back 30 days.
       store.gate = null;
       store.windows.clear();

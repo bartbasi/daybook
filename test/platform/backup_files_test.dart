@@ -180,6 +180,8 @@ void main() {
     test('a cancelled pick is a cancel, and the cache is cleared', () async {
       fake.file = null;
       expect(await files.pick(100), isA<PickCancelled>());
+      // The clear after the dialog, not only the one before it.
+      expect(fake.calls.where((c) => c == 'clear'), hasLength(2));
       expect(fake.calls.last, 'clear');
     });
 

@@ -1468,6 +1468,23 @@ void main() {
     });
   });
 
+  test('a row with a negative key is exported and survives a round trip',
+      () async {
+    await db.customStatement(
+      "INSERT INTO profile (id, sex, height_cm) VALUES (-5, 'male', 170)",
+    );
+    final zip = await exportArchive(db, now: _now, appVersion: '1');
+    final json = jsonDecode(_text(ZipDecoder().decodeBytes(zip), 'daybook.json'))
+        as Map<String, dynamic>;
+    final rows = (json['tables'] as Map)['profile'] as List;
+    expect([for (final r in rows) (r as Map)['id']], [-5]);
+    final other = _newDb();
+    addTearDown(other.close);
+    await importArchive(other, zip);
+    final back = await other.customSelect('SELECT id FROM profile').get();
+    expect([for (final r in back) r.read<int>('id')], [-5]);
+  });
+
   test('a table longer than one read chunk is exported whole and in order',
       () async {
     await _fill(db);
