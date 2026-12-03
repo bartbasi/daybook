@@ -1,12 +1,13 @@
 // Daybook. Copyright 2026 Play, Inc.
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:drift/drift.dart' show DriftSqlType;
+import 'package:drift/drift.dart' show DriftSqlType, Variable;
 import 'package:drift/native.dart';
 
 import '../app_info.dart';
@@ -83,70 +84,207 @@ available under the Open Database License (ODbL) v1.0.
 /// The name of an export file: `daybook-YYYY-MM-DD.zip`, the local date.
 String exportFileName(Now now) => 'daybook-${now.localDate}.zip';
 
+/// Rows per read of the user's tables. The reads wait between chunks, so the
+/// screen is not blocked while a big diary is read.
+const _exportChunkRows = 5000;
+
 /// Everything the user has, as the bytes of one zip file.
+///
+/// The tables are read in chunks through the app's own database connection,
+/// all in one transaction so they come from the same moment, and each chunk is
+/// handed to a worker isolate that encodes the JSON, the CSV files and the zip.
+/// The finished bytes come back by move, not by copy. The main isolate only
+/// ever holds one chunk.
 Future<List<int>> exportArchive(
   AppDatabase db, {
   required DateTime now,
   required String appVersion,
 }) async {
-  final tables = <String, List<Map<String, Object?>>>{};
-  final columns = <String, List<String>>{};
-  // One transaction, so all tables come from the same moment.
-  await db.transaction(() async {
-    for (final t in db.allTables) {
-      final name = t.actualTableName;
-      columns[name] = [for (final c in t.$columns) c.name];
-      final rows = await db
-          .customSelect('SELECT * FROM "$name" ORDER BY rowid')
-          .get();
-      tables[name] = [
-        for (final r in rows)
-          {
-            for (final e in r.data.entries)
-              // JSON cannot hold infinity or NaN, and one bad value must not
-              // block a backup. Writes should never store them.
-              e.key: e.value is double && !(e.value as double).isFinite
-                  ? null
-                  : e.value,
-          },
-      ];
+  final fromWorker = ReceivePort();
+  SendPort? toWorker;
+  final ready = Completer<void>();
+  final finished = Completer<TransferableTypedData?>();
+  fromWorker.listen((Object? m) {
+    if (m is SendPort) {
+      toWorker = m;
+      ready.complete();
+    } else if (m is TransferableTypedData) {
+      finished.complete(m);
+    } else {
+      // The worker said it failed, ended, or crashed. No message carries data.
+      if (!ready.isCompleted) ready.complete();
+      if (!finished.isCompleted) finished.complete(null);
     }
   });
+  final worker = await Isolate.spawn<SendPort>(
+    _exportWorker,
+    fromWorker.sendPort,
+    onExit: fromWorker.sendPort,
+    onError: fromWorker.sendPort,
+  );
+  try {
+    await ready.future;
+    final out = toWorker;
+    if (out == null) throw StateError('The export worker did not start.');
+    out.send([
+      'start',
+      db.schemaVersion,
+      now.toUtc().toIso8601String(),
+      '$appName $appVersion',
+      now.millisecondsSinceEpoch ~/ 1000,
+    ]);
+    // One transaction, so all tables come from the same moment.
+    await db.transaction(() async {
+      for (final t in db.allTables) {
+        final name = t.actualTableName;
+        out.send(['table', name, [for (final c in t.$columns) c.name]]);
+        var after = -1;
+        while (true) {
+          final rows = await db
+              .customSelect(
+                'SELECT rowid AS "$_rowidColumn", * FROM "$name" '
+                'WHERE rowid > ? ORDER BY rowid LIMIT $_exportChunkRows',
+                variables: [Variable.withInt(after)],
+              )
+              .get();
+          if (rows.isEmpty) break;
+          after = rows.last.data[_rowidColumn]! as int;
+          out.send(['rows', [for (final r in rows) r.data]]);
+        }
+      }
+    });
+    out.send(['finish']);
+    final moved = await finished.future;
+    if (moved == null) throw StateError('The export worker failed.');
+    return moved.materialize().asUint8List();
+  } finally {
+    worker.kill(priority: Isolate.immediate);
+    fromWorker.close();
+  }
+}
 
-  final json = {
-    'format': _format,
-    'formatVersion': _formatVersion,
-    'schemaVersion': db.schemaVersion,
-    'exportedAt': now.toUtc().toIso8601String(),
-    'app': '$appName $appVersion',
-    'tables': tables,
-  };
+/// The column the chunked read adds to know where it got to. The worker drops
+/// it, so a row is exactly what `SELECT *` gives.
+const _rowidColumn = '_daybook_rowid';
 
-  final seconds = now.millisecondsSinceEpoch ~/ 1000;
-  final archive = Archive();
-  void add(String name, String text) {
-    archive.add(
-      ArchiveFile.bytes(name, utf8.encode(text))..lastModTime = seconds,
-    );
+/// The worker's side: turns what [exportArchive] sends into the zip, one chunk
+/// at a time, so it never holds a table as objects.
+void _exportWorker(SendPort out) {
+  final inbox = ReceivePort();
+  out.send(inbox.sendPort);
+  _ExportEncoder? encoder;
+  inbox.listen((Object? m) {
+    try {
+      final msg = m! as List;
+      switch (msg[0]) {
+        case 'start':
+          encoder = _ExportEncoder(
+            schemaVersion: msg[1] as int,
+            exportedAt: msg[2] as String,
+            app: msg[3] as String,
+            seconds: msg[4] as int,
+          );
+        case 'table':
+          encoder!.startTable(msg[1] as String, (msg[2] as List).cast());
+        case 'rows':
+          encoder!.addRows((msg[1] as List).cast());
+        case 'finish':
+          out.send(TransferableTypedData.fromList([encoder!.finish()]));
+          inbox.close();
+      }
+    } catch (_) {
+      // Nothing from the data goes in the message.
+      out.send('failed');
+      inbox.close();
+    }
+  });
+}
+
+/// Builds daybook.json and the CSV files table by table. The JSON is the same
+/// text `jsonEncode` gives for the whole document, put together row by row.
+class _ExportEncoder {
+  _ExportEncoder({
+    required int schemaVersion,
+    required String exportedAt,
+    required String app,
+    required this.seconds,
+  }) {
+    final head = jsonEncode({
+      'format': _format,
+      'formatVersion': _formatVersion,
+      'schemaVersion': schemaVersion,
+      'exportedAt': exportedAt,
+      'app': app,
+    });
+    // The document so far, without its closing brace.
+    _json.write('${head.substring(0, head.length - 1)},"tables":{');
   }
 
-  add('daybook.json', jsonEncode(json));
-  for (final name in tables.keys) {
-    add('csv/$name.csv', toCsv(columns[name]!, tables[name]!));
+  final int seconds;
+  final _json = StringBuffer();
+  final _csv = <String, StringBuffer>{};
+  var _columns = <String>[];
+  StringBuffer? _csvNow;
+  var _firstTable = true;
+  var _firstRow = true;
+
+  void startTable(String name, List<String> columns) {
+    _columns = columns;
+    if (!_firstTable) _json.write('],');
+    _firstTable = false;
+    _firstRow = true;
+    _json.write('${jsonEncode(name)}:[');
+    _csvNow = _csv[name] = StringBuffer(_csvLine(columns, null));
   }
-  add('README.txt', _readme);
-  return ZipEncoder().encode(archive);
+
+  void addRows(List<Map<String, Object?>> rows) {
+    for (final raw in rows) {
+      final row = {
+        for (final e in raw.entries)
+          if (e.key != _rowidColumn)
+            // JSON cannot hold infinity or NaN, and one bad value must not
+            // block a backup. Writes should never store them.
+            e.key: e.value is double && !(e.value as double).isFinite
+                ? null
+                : e.value,
+      };
+      if (!_firstRow) _json.write(',');
+      _firstRow = false;
+      _json.write(jsonEncode(row));
+      _csvNow!.write(_csvLine(_columns, row));
+    }
+  }
+
+  Uint8List finish() {
+    _json.write(_firstTable ? '}}' : ']}}');
+    final archive = Archive();
+    void add(String name, String text) {
+      archive.add(
+        ArchiveFile.bytes(name, utf8.encode(text))..lastModTime = seconds,
+      );
+    }
+
+    add('daybook.json', _json.toString());
+    for (final e in _csv.entries) {
+      add('csv/${e.key}.csv', e.value.toString());
+    }
+    add('README.txt', _readme);
+    return Uint8List.fromList(ZipEncoder().encode(archive));
+  }
 }
 
 /// RFC 4180 CSV: CRLF line endings, a header row, null as an empty field.
 String toCsv(List<String> columns, List<Map<String, Object?>> rows) {
-  final out = StringBuffer();
-  out.write('${columns.map(_csvField).join(',')}\r\n');
+  final out = StringBuffer(_csvLine(columns, null));
   for (final row in rows) {
-    out.write('${columns.map((c) => _csvField(row[c])).join(',')}\r\n');
+    out.write(_csvLine(columns, row));
   }
   return out.toString();
 }
+
+/// One CSV line with its CRLF: the header when [row] is null.
+String _csvLine(List<String> columns, Map<String, Object?>? row) =>
+    '${columns.map((c) => _csvField(row == null ? c : row[c])).join(',')}\r\n';
 
 String _csvField(Object? value) {
   final s = value?.toString() ?? '';

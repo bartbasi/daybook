@@ -69,9 +69,8 @@ class HomeScreenState extends State<HomeScreen> with NoticeState<HomeScreen> {
   // The message above the action bar and its Undo are in [NoticeState].
   //
   // Import (task 8.2) discards a pending Undo, which would otherwise hold rows
-  // that point at a database Import has replaced. It calls
-  // [NoticeState.clearNotice] on this state (through the shell's key) before it
-  // writes.
+  // that point at a database Import has replaced: the shell builds this screen
+  // again after the import, so a new state starts with no message.
   var _foodOpen = false;
 
   @override

@@ -149,13 +149,15 @@ extension SettingsData on AppDatabase {
   /// keep its name. Its time rules are removed (the previous rule then runs
   /// longer); if the 12:00 am rule was its, that one points at the slot of the
   /// next rule, or the first slot left if there is none, so the day always has
-  /// a rule. The last slot that is not
-  /// archived cannot be archived. Returns the slots left, in order.
-  Future<List<MealSlot>> archiveMealSlot(int id) => transaction(() async {
-    await _activeSlot(id);
-    if ((await _activeSlots()).length < 2) {
+  /// a rule. The last slot that is not archived cannot be archived. Returns
+  /// the slots left and what [restoreMealSlot] needs to undo it.
+  Future<ArchivedMealSlot> archiveMealSlot(int id) => transaction(() async {
+    final slot = await _activeSlot(id);
+    final order = [for (final s in await _activeSlots()) s.id];
+    if (order.length < 2) {
       throw const MealSlotRefused(MealSlotProblem.lastSlot);
     }
+    final rulesBefore = await getMealSlotRules();
     await (update(mealSlots)..where((s) => s.id.equals(id))).write(
       const MealSlotsCompanion(archived: Value(true)),
     );
@@ -176,8 +178,64 @@ extension SettingsData on AppDatabase {
         slotId: Value(next?.slotId ?? (await _activeSlots()).first.id),
       ),
     );
-    return _activeSlots();
+    return ArchivedMealSlot(
+      slot: slot,
+      order: order,
+      rules: rulesBefore,
+      left: await _activeSlots(),
+    );
   });
+
+  /// Brings back a slot [archiveMealSlot] hid: it is not archived again, the
+  /// slots are in the order they were, and the time rules are exactly the ones
+  /// from just before the removal. Refused if the slot is not removed any more
+  /// or another slot took its name meanwhile. Returns the slots, in order.
+  Future<List<MealSlot>> restoreMealSlot(ArchivedMealSlot removed) =>
+      transaction(() async {
+        final row = await (select(
+          mealSlots,
+        )..where((s) => s.id.equals(removed.slot.id))).getSingleOrNull();
+        if (row == null || !row.archived) {
+          throw const MealSlotRefused(MealSlotProblem.noSuchSlot);
+        }
+        final key = nameKey(row.name);
+        for (final s in await _activeSlots()) {
+          if (nameKey(s.name) == key) {
+            throw const MealSlotRefused(MealSlotProblem.nameTaken);
+          }
+        }
+        await (update(mealSlots)..where((s) => s.id.equals(row.id))).write(
+          const MealSlotsCompanion(archived: Value(false)),
+        );
+        // The old order first; a slot added since goes after them.
+        final active = [for (final s in await _activeSlots()) s.id];
+        final ordered = [
+          for (final id in removed.order)
+            if (active.contains(id)) id,
+          for (final id in active)
+            if (!removed.order.contains(id)) id,
+        ];
+        for (var i = 0; i < ordered.length; i++) {
+          await (update(mealSlots)..where((s) => s.id.equals(ordered[i]))).write(
+            MealSlotsCompanion(position: Value(i)),
+          );
+        }
+        await _numberSlots();
+        await delete(mealSlotRules).go();
+        for (final r in removed.rules) {
+          // A rule of a slot that is gone since cannot come back.
+          if (!ordered.contains(r.slotId)) {
+            throw const MealSlotRefused(MealSlotProblem.noSuchSlot);
+          }
+          await into(mealSlotRules).insert(
+            MealSlotRulesCompanion.insert(
+              startMinute: Value(r.startMinute),
+              slotId: r.slotId,
+            ),
+          );
+        }
+        return _activeSlots();
+      });
 
   /// The slots that are not archived, in order, each with the number of meals
   /// in it ("Used N times"). Every meal counts, whatever its day.
@@ -319,6 +377,29 @@ class MealSlotRefused implements Exception {
 
   @override
   String toString() => 'MealSlotRefused(${problem.name})';
+}
+
+/// What archiving a slot did: the slots left, and what is needed to put it back
+/// ([AppDatabase.restoreMealSlot]).
+class ArchivedMealSlot {
+  const ArchivedMealSlot({
+    required this.slot,
+    required this.order,
+    required this.rules,
+    required this.left,
+  });
+
+  /// The slot as it was.
+  final MealSlot slot;
+
+  /// The ids of the slots that were not archived, in order, before.
+  final List<int> order;
+
+  /// The time rules from just before.
+  final List<MealSlotRule> rules;
+
+  /// The slots left, in order.
+  final List<MealSlot> left;
 }
 
 /// A slot and how many meals are in it.

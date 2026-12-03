@@ -197,7 +197,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   static const _workouts = 2;
   static const _weight = 3;
 
-  final _home = GlobalKey<HomeScreenState>();
+  var _home = GlobalKey<HomeScreenState>();
+
+  // Raised after an import: every tab is built again from the imported data,
+  // so nothing it held (a message and its Undo, rows, streams) is left.
+  var _generation = 0;
   int _index = _today;
 
   // The Workouts tab is built the first time it is opened, so the app does not
@@ -271,6 +275,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  void _dataReplaced() {
+    if (!mounted) return;
+    setState(() {
+      _generation++;
+      _home = GlobalKey<HomeScreenState>();
+    });
+  }
+
   void _syncWidget() {
     final rows = _rows;
     final units = _units;
@@ -332,13 +344,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               }),
             ),
             _summaryOpened
-                ? SummaryTab(today: today, selected: _index == _summary)
+                ? SummaryTab(
+                    key: ValueKey('summary-$_generation'),
+                    today: today,
+                    selected: _index == _summary,
+                  )
                 : const SizedBox.shrink(),
             _workoutsOpened
-                ? WorkoutsTab(today: today, selected: _index == _workouts)
+                ? WorkoutsTab(
+                    key: ValueKey('workouts-$_generation'),
+                    today: today,
+                    selected: _index == _workouts,
+                  )
                 : const SizedBox.shrink(),
-            WeightTab(today: today),
-            MoreScreen(onBeforeImport: () => _home.currentState?.clearNotice()),
+            KeyedSubtree(
+              key: ValueKey('weight-$_generation'),
+              child: WeightTab(today: today),
+            ),
+            MoreScreen(onImported: _dataReplaced),
           ],
         ),
       ),

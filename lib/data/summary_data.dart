@@ -159,6 +159,7 @@ class WeekNutrient {
     required this.goal,
     required this.percent,
     required this.over,
+    this.goalVaries = false,
   });
 
   final int id;
@@ -173,6 +174,9 @@ class WeekNutrient {
   /// The mean of the goals that applied on the days with food (each day's
   /// own), or null when none of those days has a goal for it.
   final double? goal;
+
+  /// The days' goals were not all the same, so [goal] is a true mean.
+  final bool goalVaries;
 
   /// [average] as a whole percent of [goal].
   final int? percent;
@@ -384,8 +388,14 @@ extension SummaryData on AppDatabase {
         ? null
         : total / withFood.length;
     final goalDays = withFood.where((d) => d.goals[id] != null).toList();
+    final varies = goalDays.any(
+      (d) => d.goals[id] != goalDays.first.goals[id],
+    );
+    // The same goal every day is that goal exactly, not a sum divided back.
     final goal = goalDays.isEmpty
         ? null
+        : !varies
+        ? goalDays.first.goals[id]
         : goalDays.fold<double>(0, (a, d) => a + d.goals[id]!) /
               goalDays.length;
     final percent = average == null ? null : percentOfGoal(average, goal);
@@ -396,6 +406,7 @@ extension SummaryData on AppDatabase {
       goal: goal,
       percent: percent,
       over: percent != null && percent > 100,
+      goalVaries: varies,
     );
   }
 

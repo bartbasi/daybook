@@ -1817,20 +1817,25 @@ class S {
   static const settingsImport = 'Import a backup';
   static const settingsImportSub = 'Replaces everything in $appName with the file';
   static const settingsImportButton = 'Import';
-  static const settingsWorking = 'Working. Other buttons wait until this ends.';
 
   // Export.
   static const exportPreparing = 'Preparing the backup...';
   static const exportSavedPlain = 'Saved.';
-  static String exportSavedTo(String where) => 'Saved to $where.';
-  static const exportFailed =
+  static String exportSavedAs(String name) => 'Saved as $name.';
+  static const exportBuildFailed =
+      'The backup could not be made. Nothing in $appName was changed. Try '
+      'again.';
+  static const exportSaveFailed =
       'The backup was not saved. Nothing in $appName was changed. Try again, '
       'or pick a different place.';
 
   // Import.
   static const importReading = 'Reading the backup...';
   static const importReplacing = 'Replacing your data...';
-  static const importPickTitle = 'Pick a $appName backup';
+  static const importCompareFailed =
+      'The backup could not be compared with what is in $appName. Nothing '
+      'was changed.';
+  static const importDonePlain = 'Imported.';
   static const importPickFailed =
       'The file could not be opened. Nothing was changed.';
   static const importTooBig =
@@ -1963,8 +1968,10 @@ class S {
             'Connect, under App permissions.';
   static String healthUnavailable(bool ios) => ios
       ? 'Apple Health is not available on this device. Sync is still off.'
-      : 'Health Connect is not on this phone. Sync is still off. You can '
-            'install Health Connect from the Play Store.';
+      : 'Health Connect is not available on this phone, or needs an update. '
+            'Sync is still off. On Android 9 to 13 you can get it from the '
+            'Play Store.';
+  static const healthStillOff = 'Sync is still off. Try again.';
   static const healthFailed =
       'Could not read from the health store just now. $appName will try again '
       'later.';
@@ -1978,8 +1985,6 @@ class S {
       ? '$type: access was not given.${ios ? '' : ' You can give it in Health Connect.'}'
       : '$type: could not be read. $appName will try again later.';
   static const healthOffDone = 'Sync is off. Entries already read stay.';
-  static String healthSwitchSpoken(String what, bool on) =>
-      '$what, ${on ? 'on' : 'off'}';
 
   // About and License (task 8.3). The credit texts and the author line are
   // not here: they must match docs/data-sources.md and NOTICE exactly, so they
@@ -2020,6 +2025,10 @@ class S {
   static const licenseGpl = 'GNU General Public License v3';
   static const licensePackages = 'Third-party packages';
   static const licenseBuiltIn = 'Libraries built into the app';
+  static const licenseBuiltInNote =
+      'Android and iPhone: zxing-cpp, zint, libzueci and the MIT parts. '
+      'Android only: CameraX, AndroidX, Gson, Kotlin, Protocol Buffers, '
+      'desugar_jdk_libs, Guava and the rest.';
   static const licenseTexts = 'License texts for the libraries above';
   static const licenseLoading = 'Loading the licenses';
   static const licenseFailed = 'The licenses could not be read.';

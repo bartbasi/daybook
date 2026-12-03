@@ -18,10 +18,10 @@ import 'settings_screen.dart';
 /// Things set up once and changed rarely: the saved meals, the foods and
 /// recipes you made.
 class MoreScreen extends StatefulWidget {
-  const MoreScreen({super.key, this.onBeforeImport});
+  const MoreScreen({super.key, this.onImported});
 
-  /// Passed to Settings: called just before an import writes.
-  final VoidCallback? onBeforeImport;
+  /// Passed to Settings: called after an import has replaced the data.
+  final VoidCallback? onImported;
 
   @override
   State<MoreScreen> createState() => _MoreScreenState();
@@ -108,7 +108,7 @@ class _MoreScreenState extends State<MoreScreen> {
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) =>
-                    SettingsScreen(onBeforeImport: widget.onBeforeImport),
+                    SettingsScreen(onImported: widget.onImported),
               ),
             ),
           ),

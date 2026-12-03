@@ -12,14 +12,26 @@ import '../../strings.dart';
 import 'food_entry_screen.dart';
 
 /// The message above the action bar. [message] is read each time the bar is
-/// drawn. A null [undo] means no Undo button. [failed] replaces the message,
-/// with no Undo, when the Undo did not work.
+/// drawn, possibly after the screen that made it is gone, so it must not touch
+/// a State or its context. A null [undo] means no Undo button. [failed]
+/// replaces the message, with no Undo, when the Undo did not work. [needsScreen]
+/// says the Undo opens a screen from the one that made the notice.
 class Notice {
-  const Notice(this.message, {this.undo, this.failed = ''});
+  const Notice(
+    this.message, {
+    this.undo,
+    this.failed = '',
+    this.needsScreen = false,
+  });
 
   final String Function() message;
   final Future<void> Function()? undo;
   final String failed;
+  final bool needsScreen;
+
+  /// What a screen hands to the one it returns to: the same message, without
+  /// an Undo that would need the closed screen.
+  Notice handedBack() => needsScreen ? Notice(message) : this;
 }
 
 /// The one message with its Undo, and what to say about the result of the food
@@ -70,11 +82,18 @@ mixin NoticeState<T extends StatefulWidget> on State<T> {
     }
   }
 
-  /// The day a meal was logged for, or null when it is today.
-  String? dayNamed(String localDate) {
-    final today = AppScope.of(context).clock().localDate;
-    return localDate == today ? null : S.dayWord(localDate, today);
+  /// The day a meal was logged for, or null when it is today. The function
+  /// reads the clock, not this State, so a message that outlives the screen
+  /// still works and still follows midnight.
+  String? Function(String localDate) _dayNamer() {
+    final clock = AppScope.of(context).clock;
+    return (localDate) {
+      final today = clock().localDate;
+      return localDate == today ? null : S.dayWord(localDate, today);
+    };
   }
+
+  String? dayNamed(String localDate) => _dayNamer()(localDate);
 
   /// Shows what happened in the food screen. [reopen] opens the screen again
   /// from a draft (the Undo of "not saved").
@@ -83,6 +102,7 @@ mixin NoticeState<T extends StatefulWidget> on State<T> {
     void Function(FoodDraft draft) reopen,
   ) {
     final db = AppScope.of(context).db;
+    final dayNamed = _dayNamer();
     switch (result) {
       case FoodSaved(:final meal, :final edited):
         // Built from the stored meal that was read back, not from the text.
@@ -141,6 +161,7 @@ mixin NoticeState<T extends StatefulWidget> on State<T> {
               reopen(draft);
             },
             failed: S.undoMealFailed,
+            needsScreen: true,
           ),
         );
     }

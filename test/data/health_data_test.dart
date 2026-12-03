@@ -367,6 +367,31 @@ void main() {
     });
   });
 
+  group('weigh-ins turned off during a read', () {
+    test('turning Read weigh-ins off while weigh-ins are read stores no '
+        'weigh-ins, and workouts are still read and stored', () async {
+      await turnOn();
+      final before = (await db.getHealthSettings()).weightsLastReadMs;
+      final gate = Completer<void>();
+      store.gate = gate.future;
+      store.weights = [weigh('w1', 80, at('2026-11-13', 7, 0))];
+      store.workouts = [work('k1', start: at('2026-11-13', 8, 0))];
+      now = Now.fromLocal('2026-11-14', 9 * 60, _cst);
+      final read = syncer.readIfDue();
+      await Future<void>.delayed(Duration.zero);
+      await syncer.setReadWeights(false);
+      gate.complete();
+      final r = await read;
+      expect(r.weights.result, HealthResult.off);
+      expect(await allWeights(), isEmpty);
+      expect((await db.getHealthSettings()).weightsLastReadMs, before);
+      // The other type went on: it was asked for, stored and timed.
+      expect(r.workouts.result, HealthResult.done);
+      expect(await allCardio(), hasLength(1));
+      expect((await db.getHealthSettings()).workoutsLastReadMs, now.utcMs);
+    });
+  });
+
   group('weigh-ins', () {
     test('stored in kilograms exactly as given, with source and id', () async {
       const kg = 81.123456789012;
@@ -1220,6 +1245,47 @@ void main() {
       expect(s.workoutsLastReadMs, isNull);
       store.windows.clear();
       now = Now(utcMs: now.utcMs + 20 * _min, offsetMinutes: _cst);
+      expect((await syncer.readIfDue()).result, HealthResult.done);
+      expect(store.windows, hasLength(2));
+      for (final w in store.windows) {
+        expect(w.$1, now.utcMs - 30 * _day);
+      }
+    });
+
+    test('an import waits for a read that is running, refuses reads asked for '
+        'meanwhile, and leaves the 30 day refill to the next read', () async {
+      final bytes = await backupWithSyncOn();
+      await turnOn();
+      final gate = Completer<void>();
+      store.gate = gate.future;
+      now = Now.fromLocal('2026-11-14', 9 * 60, _cst);
+      final running = syncer.readIfDue();
+      await Future<void>.delayed(Duration.zero);
+      var started = false;
+      HealthResult? asked;
+      final held = syncer.holdingReads(() async {
+        started = true;
+        asked = (await syncer.readIfDue()).result;
+        await importArchive(db, bytes);
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // The read is still going, so the import has not begun.
+      expect(started, isFalse);
+      // A read asked for now is refused too, and not queued.
+      expect((await syncer.readIfDue()).result, HealthResult.busy);
+      gate.complete();
+      expect((await running).result, HealthResult.done);
+      await held;
+      expect(started, isTrue);
+      expect(asked, HealthResult.busy);
+      // The read that was running did not set a time after the import cleared.
+      final s = await db.getHealthSettings();
+      expect(s.weightsLastReadMs, isNull);
+      expect(s.workoutsLastReadMs, isNull);
+      // Reads work again, and go back 30 days.
+      store.gate = null;
+      store.windows.clear();
+      now = Now.fromLocal('2026-11-14', 10 * 60, _cst);
       expect((await syncer.readIfDue()).result, HealthResult.done);
       expect(store.windows, hasLength(2));
       for (final w in store.windows) {

@@ -92,9 +92,39 @@ void main() {
     await h.openSettings(tester);
     await toggle(tester, master);
     expect(find.text(S.healthUnavailable(false)), findsOneWidget);
-    expect(S.healthUnavailable(false), contains('Play Store'));
+    expect(
+      S.healthUnavailable(false),
+      'Health Connect is not available on this phone, or needs an update. '
+      'Sync is still off. On Android 9 to 13 you can get it from the Play '
+      'Store.',
+    );
     expect(tester.widget<SwitchListTile>(master).value, isFalse);
     expect(h.store.calls, ['access']);
+  });
+
+  h.appTest('a turn-on that failed before sync came on does not promise a '
+      'retry', (tester) async {
+    h.store.accessError = const HealthStoreException(HealthFailure.failed);
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    await toggle(tester, master);
+    expect(find.text(S.healthStillOff), findsOneWidget);
+    expect(S.healthStillOff, 'Sync is still off. Try again.');
+    expect(find.textContaining('try again later'), findsNothing);
+    expect(tester.widget<SwitchListTile>(master).value, isFalse);
+    expect((await h.real(tester, () => h.db.getHealthSettings())).on, isFalse);
+  });
+
+  h.appTest('a read that failed after sync came on says it will try again '
+      'later', (tester) async {
+    h.store.weightsError = _failed;
+    h.store.workoutsError = _failed;
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    await toggle(tester, master);
+    expect(find.text(S.healthFailed), findsOneWidget);
+    expect(find.text(S.healthStillOff), findsNothing);
+    expect(tester.widget<SwitchListTile>(master).value, isTrue);
   });
 
   h.appTest('a type that is not allowed says so and sync stays on', (

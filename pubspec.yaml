@@ -46,6 +46,9 @@ dependencies:
   timezone: 0.11.2
   health: 13.3.2
   file_picker: 13.3.3
+  # The Android half of file_picker, imported for retrieveLostData (see
+  # lib/platform/backup_files.dart). Same version file_picker brings.
+  android_file_picker: 2.2.2
   url_launcher: 6.3.3
 
 dev_dependencies:

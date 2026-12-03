@@ -136,7 +136,7 @@ class _NutrientDetailScreenState extends State<NutrientDetailScreen>
     return PopScope<Notice>(
       canPop: notice == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) Navigator.of(context).pop(notice);
+        if (!didPop) Navigator.of(context).pop(notice?.handedBack());
       },
       child: Scaffold(
         appBar: AppBar(
@@ -254,7 +254,12 @@ class _NutrientDetailScreenState extends State<NutrientDetailScreen>
     final unit = Nutrients.byId(widget.id)!.unit;
     final goalText = goal == null
         ? null
-        : S.goalAmount(widget.id, unit, goal, mean: week);
+        : S.goalAmount(
+            widget.id,
+            unit,
+            goal,
+            mean: widget.week?.goalVaries ?? false,
+          );
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       children: [

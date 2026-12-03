@@ -1,8 +1,8 @@
 // Daybook. Copyright 2026 Play, Inc.
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
-// Not a strict budget: it times the check and the import of a heavy backup and
-// prints the numbers. CI runs benchmark tests alone (see dart_test.yaml).
+// Not a strict budget: it times the check, the import and the export of a heavy
+// backup and prints the numbers. CI runs benchmark tests alone (see dart_test.yaml).
 @Tags(['benchmark'])
 library;
 
@@ -180,5 +180,40 @@ void main() {
     print('export benchmark: importArchive longest main isolate gap $gap ms');
     expect((await currentDataCounts(db)).meals, _days * _mealsPerDay);
     expect(gap, lessThan(maxGapMs));
+  }, timeout: const Timeout(Duration(minutes: 15)));
+
+  test('exportArchive does not block the main isolate', () async {
+    // The way the app opens its database: SQLite on its own isolate.
+    final dir = Directory.systemTemp.createTempSync('daybook_bench');
+    final db = AppDatabase(
+      NativeDatabase.createInBackground(File('${dir.path}/bench.db')),
+    );
+    addTearDown(() async {
+      await db.close();
+      dir.deleteSync(recursive: true);
+    });
+    await importArchive(db, bytes);
+    printMemory('before export');
+    final clock = Stopwatch()..start();
+    late List<int> zip;
+    final gap = await _longestGap(
+      () async => zip = await exportArchive(
+        db,
+        now: DateTime.utc(2026, 11, 12, 8),
+        appVersion: '1.0.0',
+      ),
+    );
+    clock.stop();
+    printMemory('after export');
+    // ignore: avoid_print
+    print(
+      'export benchmark: exportArchive ${clock.elapsedMilliseconds} ms, zip '
+      '${(zip.length / 1048576).toStringAsFixed(1)} MB, longest main isolate '
+      'gap $gap ms',
+    );
+    expect(gap, lessThan(maxGapMs));
+    // What was exported is a backup that holds the same data.
+    final check = await checkExport(zip);
+    expect(check.counts.meals, _days * _mealsPerDay);
   }, timeout: const Timeout(Duration(minutes: 15)));
 }

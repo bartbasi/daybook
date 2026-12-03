@@ -1468,6 +1468,44 @@ void main() {
     });
   });
 
+  test('a table longer than one read chunk is exported whole and in order',
+      () async {
+    await _fill(db);
+    // More weigh-ins than the 5,000 rows one chunk reads, so the read is
+    // repeated and the chunks are joined.
+    await db.batch((b) {
+      for (var i = 0; i < 5200; i++) {
+        b.customStatement(
+          'INSERT INTO weight_entries (local_date, measured_at_ms, '
+          'tz_offset_minutes, weight_kg, created_at_ms, updated_at_ms) '
+          "VALUES ('d$i', $i, 0, 70.5, 1, 1)",
+        );
+      }
+    });
+    final zip = await exportArchive(db, now: _now, appVersion: '1');
+    final archive = ZipDecoder().decodeBytes(zip);
+    final json = jsonDecode(_text(archive, 'daybook.json'))
+        as Map<String, dynamic>;
+    final rows = (json['tables'] as Map)['weight_entries'] as List;
+    final stored = await db
+        .customSelect('SELECT count(*) AS n FROM weight_entries')
+        .getSingle();
+    expect(rows, hasLength(stored.read<int>('n')));
+    expect(rows.length, greaterThan(5200));
+    final ids = [for (final r in rows) (r as Map)['id'] as int];
+    expect(ids, [...ids]..sort());
+    expect(ids.toSet(), hasLength(ids.length));
+    final other = _newDb();
+    addTearDown(other.close);
+    await importArchive(other, zip);
+    expect(
+      (await other.customSelect('SELECT count(*) AS n FROM weight_entries')
+              .getSingle())
+          .read<int>('n'),
+      rows.length,
+    );
+  });
+
   group('size caps', () {
     test('a zip over the cap is refused before it is opened', () async {
       final bytes = await exportArchive(db, now: _now, appVersion: '1');

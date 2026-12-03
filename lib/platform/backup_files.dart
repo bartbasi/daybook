@@ -3,13 +3,14 @@
 
 import 'dart:typed_data';
 
+import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
 
 /// How a save ended.
 enum SaveOutcome { saved, cancelled, failed }
 
-/// The result of [BackupFiles.save]. [where] is a place the phone named (a
-/// file path), or null when it did not say.
+/// The result of [BackupFiles.save]. [where] is the plain name of the file the
+/// phone saved, or null when it did not give one (never a path or an address).
 class SaveResult {
   const SaveResult(this.outcome, [this.where]);
 
@@ -55,6 +56,10 @@ abstract class BackupFiles {
   /// Lets the user pick a file. The size the phone reports is checked against
   /// [maxBytes] before any bytes are read.
   Future<PickResult> pick(int maxBytes);
+
+  /// Throws away what an earlier pick left on the phone (see
+  /// [PluginBackupFiles.tidy]). Never throws.
+  Future<void> tidy();
 }
 
 /// The real thing, with file_picker. Errors never carry text from the file.
@@ -70,17 +75,39 @@ class PluginBackupFiles extends BackupFiles {
         mimeType: 'application/zip',
       );
       if (uri == null) return const SaveResult(SaveOutcome.cancelled);
+      // Only the file name: a full path is long and tells the user nothing.
       return SaveResult(
         SaveOutcome.saved,
-        uri.scheme == 'file' ? uri.toFilePath() : null,
+        uri.scheme == 'file' && uri.pathSegments.isNotEmpty
+            ? uri.pathSegments.last
+            : null,
       );
     } catch (_) {
       return const SaveResult(SaveOutcome.failed);
     }
   }
 
+  /// A pick that was cut off (the activity or the app was killed while the
+  /// picker was open) leaves a copy of the file in the app's cache and a record
+  /// of its name and place until [FilePickerAndroid.retrieveLostData] is
+  /// called. Asking for it and throwing the answer away, then clearing the
+  /// temporary files, leaves nothing of a backup on the phone. Only Android
+  /// has a lost pick, so the others only clear. Errors are swallowed: this is
+  /// housekeeping.
+  @override
+  Future<void> tidy() async {
+    try {
+      final platform = FilePickerPlatform.instance;
+      if (platform is FilePickerAndroid) await platform.retrieveLostData();
+    } catch (_) {}
+    try {
+      await FilePicker.clearTemporaryFiles();
+    } catch (_) {}
+  }
+
   @override
   Future<PickResult> pick(int maxBytes) async {
+    await tidy();
     try {
       final file = await FilePicker.pickFile();
       if (file == null) return const PickCancelled();

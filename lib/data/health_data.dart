@@ -1,6 +1,8 @@
 // Daybook. Copyright 2026 Play, Inc.
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
+import 'dart:async';
+
 import 'package:drift/drift.dart';
 
 import '../clock.dart';
@@ -149,6 +151,12 @@ class HealthSyncer {
 
   var _running = false;
 
+  // True while [holdingReads] runs its work: no read starts meanwhile.
+  var _held = false;
+
+  // Completed when the running read ends, for [holdingReads] to wait on.
+  Completer<void>? _ended;
+
   // Types switched on while a read was running. They are read, 30 days each,
   // when that read ends.
   final _queued = <HealthType>{};
@@ -191,6 +199,7 @@ class HealthSyncer {
       await db.setHealthWorkouts(on);
     }
     if (!on) return const HealthReadResult(HealthResult.done);
+    if (_held) return HealthReadResult.all(HealthResult.busy);
     if (_running) {
       _queued.add(type);
       return HealthReadResult.all(HealthResult.busy);
@@ -202,7 +211,7 @@ class HealthSyncer {
 
   /// At app start and on resume: reads what is due, if sync is on.
   Future<HealthReadResult> readIfDue() {
-    if (_running) {
+    if (_running || _held) {
       return Future.value(HealthReadResult.all(HealthResult.busy));
     }
     return _exclusive(() => _read(HealthType.values, force: false));
@@ -211,7 +220,7 @@ class HealthSyncer {
   Future<HealthReadResult> _exclusive(
     Future<HealthReadResult> Function() body,
   ) async {
-    if (_running) return HealthReadResult.all(HealthResult.busy);
+    if (_running || _held) return HealthReadResult.all(HealthResult.busy);
     _running = true;
     try {
       final result = await body();
@@ -225,6 +234,23 @@ class HealthSyncer {
       return HealthReadResult.all(HealthResult.failed);
     } finally {
       _running = false;
+      _ended?.complete();
+      _ended = null;
+    }
+  }
+
+  /// Runs [work] with health reads held: a read that is running is waited for,
+  /// and a read asked for meanwhile is refused as busy. An import wraps itself
+  /// in this, so no read writes into the new data or sets a last read time the
+  /// import just cleared.
+  Future<T> holdingReads<T>(Future<T> Function() work) async {
+    if (_held) throw StateError('Health reads are already held.');
+    _held = true;
+    try {
+      if (_running) await (_ended ??= Completer<void>()).future;
+      return await work();
+    } finally {
+      _held = false;
     }
   }
 

@@ -80,10 +80,18 @@ class _MealSlotsScreenState extends State<MealSlotsScreen>
   }
 
   Future<void> _remove(MealSlot slot) => _try(() async {
-    await _db.archiveMealSlot(slot.id);
-    // The data layer cannot bring an archived slot back with its times, so
-    // there is no Undo: the message says the past meals are kept.
-    if (mounted) _say(S.mealSlotRemoved(slot.name));
+    final removed = await _db.archiveMealSlot(slot.id);
+    // Adding the name back makes a new slot, so Remove is a real loss: Undo
+    // puts this slot back with its place and its time rules.
+    if (mounted) {
+      showNotice(
+        Notice(
+          () => S.mealSlotRemoved(slot.name),
+          undo: () => _try(() => _db.restoreMealSlot(removed)),
+          failed: S.mealSlotProblem(''),
+        ),
+      );
+    }
   });
 
   /// Moves the slot at [from] to [to] (a position after the move).

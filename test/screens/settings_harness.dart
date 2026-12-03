@@ -28,6 +28,7 @@ class FakeBackupFiles extends BackupFiles {
   SaveResult nextSave = const SaveResult(SaveOutcome.saved);
   PickResult nextPick = const PickCancelled();
   int picks = 0;
+  int tidies = 0;
 
   /// Holds the pick (or the save) until it completes.
   Completer<void>? holdPick;
@@ -39,6 +40,9 @@ class FakeBackupFiles extends BackupFiles {
     await holdSave?.future;
     return nextSave;
   }
+
+  @override
+  Future<void> tidy() async => tidies++;
 
   @override
   Future<PickResult> pick(int maxBytes) async {
@@ -56,20 +60,26 @@ class FakeStore extends HealthSync {
   final String source;
 
   HealthAccess access = HealthAccess.granted;
+  Object? accessError;
   Object? weightsError;
   Object? workoutsError;
   List<HealthWeight> weights = [];
   final calls = <String>[];
 
+  /// Holds each read until it completes (a read that is running).
+  Completer<void>? hold;
+
   @override
   Future<HealthAccess> requestAccess() async {
     calls.add('access');
+    if (accessError != null) throw accessError!;
     return access;
   }
 
   @override
   Future<List<HealthWeight>> readWeights(int a, int b) async {
     calls.add('weights');
+    await hold?.future;
     if (weightsError != null) throw weightsError!;
     return weights;
   }
@@ -77,6 +87,7 @@ class FakeStore extends HealthSync {
   @override
   Future<List<HealthWorkout>> readWorkouts(int a, int b) async {
     calls.add('workouts');
+    await hold?.future;
     if (workoutsError != null) throw workoutsError!;
     return const [];
   }
@@ -143,6 +154,21 @@ Future<void> waitFor(
   }
 }
 
+const _deviceInfoChannel = 'dev.fluttercommunity.plus/device_info';
+
+/// Waits (a little at a time, outside the fake clock) until [done] is true,
+/// for at most [rounds] rounds. For what runs on another isolate, such as the
+/// export.
+Future<void> waitUntil(
+  WidgetTester tester,
+  bool Function() done, {
+  int rounds = 100,
+}) async {
+  for (var i = 0; i < rounds && !done(); i++) {
+    await settle(tester);
+  }
+}
+
 class SettingsHarness {
   late AppDatabase db;
   late Now now;
@@ -151,8 +177,9 @@ class SettingsHarness {
   late FakeStore store;
   late SpyRestAlert alert;
 
-  /// Every call on the health plugin's channel (there must be none while sync
-  /// is off and no fake store is given).
+  /// Every call on the health plugin's channel and on the device info channel
+  /// it uses (there must be none while sync is off and no fake store is
+  /// given).
   final healthChannel = <String>[];
 
   void register() {
@@ -177,12 +204,12 @@ class SettingsHarness {
         m.setMockMethodCallHandler(MethodChannel(c), (_) async => null);
       }
       m.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
-      m.setMockMethodCallHandler(const MethodChannel('flutter_health'), (
-        call,
-      ) async {
-        healthChannel.add(call.method);
-        return null;
-      });
+      for (final c in ['flutter_health', _deviceInfoChannel]) {
+        m.setMockMethodCallHandler(MethodChannel(c), (call) async {
+          healthChannel.add('$c ${call.method}');
+          return null;
+        });
+      }
       try {
         await body(tester);
       } finally {
@@ -199,7 +226,9 @@ class SettingsHarness {
           m.setMockMethodCallHandler(MethodChannel(c), null);
         }
         m.setMockMethodCallHandler(SystemChannels.platform, null);
-        m.setMockMethodCallHandler(const MethodChannel('flutter_health'), null);
+        for (final c in ['flutter_health', _deviceInfoChannel]) {
+          m.setMockMethodCallHandler(MethodChannel(c), null);
+        }
       }
     });
   }

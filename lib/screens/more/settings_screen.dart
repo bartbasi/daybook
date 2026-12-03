@@ -1,6 +1,8 @@
 // Daybook. Copyright 2026 Play, Inc.
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -28,11 +30,12 @@ enum _Choice { exportFirst, replace, cancel }
 /// (settings.html frames 2 to 5). Import is the one destructive action in the
 /// app, so it asks once, with the file's facts, and offers Export first.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, this.onBeforeImport});
+  const SettingsScreen({super.key, this.onImported});
 
-  /// Called just before an import writes, so the screen that holds a pending
-  /// Undo (Home) can drop it.
-  final VoidCallback? onBeforeImport;
+  /// Called after an import has replaced the data, so the shell can build
+  /// every tab again from it. A tab's messages and their Undo, which point at
+  /// rows the import replaced, go with the old tabs.
+  final VoidCallback? onImported;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -58,9 +61,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_units == null) {
-      final db = AppScope.of(context).db;
-      _units = db.watchUnits();
-      _health = db.watchHealthSettings();
+      final scope = AppScope.of(context);
+      _units = scope.db.watchUnits();
+      _health = scope.db.watchHealthSettings();
+      // What an interrupted pick left on the phone is thrown away.
+      unawaited(scope.backup.tidy());
     }
   }
 
@@ -100,22 +105,24 @@ class _SettingsScreenState extends State<SettingsScreen>
       );
       bytes = made is Uint8List ? made : Uint8List.fromList(made);
     } catch (_) {
-      if (mounted) _say(S.exportFailed);
+      // Before any dialog: there is no place to pick again.
+      if (mounted) _say(S.exportBuildFailed);
       return;
     }
     final result = await scope.backup.save(exportFileName(now), bytes);
     if (!mounted) return;
     switch (result.outcome) {
       case SaveOutcome.saved:
+        // Only a plain file name is named; a path or address never is.
         _say(
           result.where == null
               ? S.exportSavedPlain
-              : S.exportSavedTo(result.where!),
+              : S.exportSavedAs(result.where!),
         );
       case SaveOutcome.cancelled:
         break;
       case SaveOutcome.failed:
-        _say(S.exportFailed);
+        _say(S.exportSaveFailed);
     }
   }
 
@@ -141,6 +148,9 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _importNow() async {
     final scope = AppScope.of(context);
+    // The picker's copy of a big file takes a while, with the system picker
+    // gone and no other words on screen.
+    setState(() => _working = S.importReading);
     final picked = await scope.backup.pick(backupMaxBytes);
     if (!mounted) return;
     switch (picked) {
@@ -157,7 +167,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
     final file = picked;
 
-    setState(() => _working = S.importReading);
     final ExportCheck check;
     try {
       check = await checkExport(file.bytes, maxBytes: backupMaxBytes);
@@ -173,7 +182,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     // The one confirmation. Export first comes back to it.
     while (true) {
       setState(() => _working = null);
-      final now = await currentDataCounts(scope.db);
+      final DataCounts now;
+      try {
+        now = await currentDataCounts(scope.db);
+      } catch (_) {
+        if (mounted) _say(S.importCompareFailed);
+        return;
+      }
       if (!mounted) return;
       final choice = await _confirm(file.name, check, now);
       if (!mounted) return;
@@ -188,16 +203,17 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
 
     setState(() => _working = S.importReplacing);
-    // What would hold on to rows the import replaces is closed or dropped
-    // first: the rest timer and its alert, Home's pending Undo, any message
-    // with an Undo. Nothing else can be open under Settings, which is opened
-    // from the More tab.
+    // The rest timer and its alert hold a workout the import replaces, and
+    // live above the tabs, so they end first. The tabs' own messages and
+    // Undos go when the shell builds them again after the import.
     scope.restTimer?.skip();
-    widget.onBeforeImport?.call();
-    ScaffoldMessenger.of(context).clearSnackBars();
     clearNotice();
     try {
-      await importArchive(scope.db, file.bytes, maxBytes: backupMaxBytes);
+      // No health read may run while the data is replaced.
+      Future<void> run() =>
+          importArchive(scope.db, file.bytes, maxBytes: backupMaxBytes);
+      final health = scope.health;
+      await (health == null ? run() : health.holdingReads(run));
     } on ImportException catch (e) {
       if (mounted) _say(S.importProblem(e.reason.name));
       return;
@@ -205,9 +221,14 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (mounted) _say(S.importProblem(ImportProblem.failed.name));
       return;
     }
+    widget.onImported?.call();
     // From what is stored now, not from what the file said.
-    final after = await currentDataCounts(scope.db);
-    if (mounted) _say(S.importDone(_counts(after)));
+    try {
+      final after = await currentDataCounts(scope.db);
+      if (mounted) _say(S.importDone(_counts(after)));
+    } catch (_) {
+      if (mounted) _say(S.importDonePlain);
+    }
   }
 
   static String _counts(DataCounts c) =>
@@ -263,8 +284,10 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _healthMaster(bool on) async {
     if (_locked || _healthBusy) return;
-    final health = AppScope.of(context).health;
+    final scope = AppScope.of(context);
+    final health = scope.health;
     if (health == null) return;
+    final db = scope.db;
     setState(() => _healthBusy = true);
     try {
       if (!on) {
@@ -273,7 +296,17 @@ class _SettingsScreenState extends State<SettingsScreen>
         return;
       }
       final r = await health.turnOn();
-      if (mounted) _say(_turnOnMessage(r));
+      var text = _turnOnMessage(r);
+      // A turn-on that ended before sync came on has no retry coming: say so
+      // from the stored switch, not from the result.
+      if (r.result == HealthResult.failed || r.result == HealthResult.off) {
+        try {
+          if (!(await db.getHealthSettings()).on) {
+            text = S.healthStillOff;
+          }
+        } catch (_) {}
+      }
+      if (mounted) _say(text);
     } finally {
       if (mounted) setState(() => _healthBusy = false);
     }
@@ -371,53 +404,57 @@ class _SettingsScreenState extends State<SettingsScreen>
           child: ContentWidth(
             child: Stack(
               children: [
-                Column(
-                  children: [
-                    if (n != null)
-                      ConfirmBar(
-                        message: n.message(),
-                        onUndo: n.undo == null ? null : undoNotice,
-                      ),
-                    Expanded(
-                      child: ListView(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        children: [
-                          _header(S.settingsUnits),
-                          _unitsRow(),
-                          _header(S.settingsFood),
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            minTileHeight: 56,
-                            title: const Text(S.settingsMealSlots),
-                            subtitle: const Text(S.settingsMealSlotsSub),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: _locked
-                                ? null
-                                : () => Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => const MealSlotsScreen(),
+                // Under the cover nothing is reachable by a screen reader.
+                ExcludeSemantics(
+                  excluding: _working != null,
+                  child: Column(
+                    children: [
+                      if (n != null)
+                        ConfirmBar(
+                          message: n.message(),
+                          onUndo: n.undo == null ? null : undoNotice,
+                        ),
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          children: [
+                            _header(S.settingsUnits),
+                            _unitsRow(),
+                            _header(S.settingsFood),
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              minTileHeight: 56,
+                              title: const Text(S.settingsMealSlots),
+                              subtitle: const Text(S.settingsMealSlotsSub),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: _locked
+                                  ? null
+                                  : () => Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => const MealSlotsScreen(),
+                                      ),
                                     ),
-                                  ),
-                          ),
-                          _header(S.settingsBackup),
-                          _action(
-                            S.settingsExport,
-                            S.settingsExportSub,
-                            S.settingsExportButton,
-                            _export,
-                          ),
-                          _action(
-                            S.settingsImport,
-                            S.settingsImportSub,
-                            S.settingsImportButton,
-                            _import,
-                          ),
-                          ..._healthSection(theme),
-                          const SizedBox(height: 16),
-                        ],
+                            ),
+                            _header(S.settingsBackup),
+                            _action(
+                              S.settingsExport,
+                              S.settingsExportSub,
+                              S.settingsExportButton,
+                              _export,
+                            ),
+                            _action(
+                              S.settingsImport,
+                              S.settingsImportSub,
+                              S.settingsImportButton,
+                              _import,
+                            ),
+                            ..._healthSection(theme),
+                            const SizedBox(height: 16),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 if (_working != null) _overlay(_working!),
               ],
@@ -532,7 +569,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                   contentPadding: EdgeInsets.zero,
                   title: const Text(S.healthReadWeights),
                   value: s.weights,
-                  onChanged: off ? null : (v) => _healthType(HealthType.weights, v),
+                  onChanged: off
+                      ? null
+                      : (v) => _healthType(HealthType.weights, v),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -560,11 +599,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                 minTileHeight: 56,
                 title: const Text(S.healthPrivacyRow),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const HealthPrivacyScreen(),
-                  ),
-                ),
+                onTap: off
+                    ? null
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const HealthPrivacyScreen(),
+                        ),
+                      ),
               ),
             ],
           );

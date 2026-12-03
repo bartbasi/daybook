@@ -193,7 +193,7 @@ void main() {
         final lunch = await idOf('Lunch');
         final meal = await addMeal(lunch);
         final out = await db.archiveMealSlot(lunch);
-        expect([for (final s in out) s.name], ['Breakfast', 'Dinner', 'Snack']);
+        expect([for (final s in out.left) s.name], ['Breakfast', 'Dinner', 'Snack']);
         expect(await active(), ['Breakfast', 'Dinner', 'Snack']);
         expect((await db.watchMealSlots().first).map((s) => s.name), [
           'Breakfast',
@@ -462,6 +462,76 @@ void main() {
       ]);
       await db.archiveMealSlot(await idOf('Breakfast'));
       expect(await rules(), [(0, 'Dinner')]);
+    });
+
+    // A5: Remove offers Undo, so a removed slot can come back as it was.
+    group('restoring a removed slot', () {
+      Future<List<String>> active() async => [
+        for (final s in await db.mealSlotsWithUse()) s.slot.name,
+      ];
+
+      Future<int> addMeal(int slotId) => db.customInsert(
+        'INSERT INTO meals (local_date, slot_id, logged_at_ms, '
+        "tz_offset_minutes) VALUES ('2026-11-01', ?, 1, 0)",
+        variables: [Variable.withInt(slotId)],
+      );
+
+      test('the slot that held the 12:00 am rule comes back with every rule '
+          'and the order exactly as before', () async {
+        final before = await rules();
+        final order = await active();
+        final removed = await db.archiveMealSlot(await idOf('Breakfast'));
+        expect(await rules(), isNot(before));
+        final back = await db.restoreMealSlot(removed);
+        expect(await rules(), before);
+        expect(await active(), order);
+        expect([for (final s in back) s.name], order);
+      });
+
+      test('a slot from the middle goes back to its place', () async {
+        final order = await active();
+        final before = await rules();
+        final removed = await db.archiveMealSlot(await idOf('Lunch'));
+        expect(await active(), isNot(order));
+        await db.restoreMealSlot(removed);
+        expect(await active(), order);
+        expect(await rules(), before);
+      });
+
+      test('its past meals still point at it', () async {
+        final lunch = await idOf('Lunch');
+        final meal = await addMeal(lunch);
+        final removed = await db.archiveMealSlot(lunch);
+        await db.restoreMealSlot(removed);
+        expect(
+          (await (db.select(db.meals)..where((m) => m.id.equals(meal))).getSingle())
+              .slotId,
+          lunch,
+        );
+      });
+
+      test('the name used by another slot meanwhile refuses, and changes '
+          'nothing', () async {
+        final removed = await db.archiveMealSlot(await idOf('Snack'));
+        await db.addMealSlot('Snack');
+        final order = await active();
+        final before = await rules();
+        await expectRefused(
+          db.restoreMealSlot(removed),
+          MealSlotProblem.nameTaken,
+        );
+        expect(await active(), order);
+        expect(await rules(), before);
+      });
+
+      test('a slot that is not removed refuses', () async {
+        final removed = await db.archiveMealSlot(await idOf('Snack'));
+        await db.restoreMealSlot(removed);
+        await expectRefused(
+          db.restoreMealSlot(removed),
+          MealSlotProblem.noSuchSlot,
+        );
+      });
     });
 
     test('the rules watch emits again after each change', () async {

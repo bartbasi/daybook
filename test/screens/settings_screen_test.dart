@@ -15,11 +15,18 @@ import 'package:daybook/data/settings_data.dart';
 import 'package:daybook/data/weight_data.dart';
 import 'package:daybook/data/workout_data.dart';
 import 'package:daybook/platform/backup_files.dart';
+import 'package:daybook/data/cardio_data.dart';
+import 'package:daybook/data/met_table.dart';
 import 'package:daybook/screens/home/home_screen.dart';
+import 'package:daybook/screens/more/more_screen.dart';
+import 'package:daybook/screens/more/settings_screen.dart';
+import 'package:daybook/screens/food/notice_state.dart';
+import 'package:daybook/screens/summary/summary_tab.dart';
 import 'package:daybook/screens/food/food_entry_screen.dart';
 import 'package:daybook/strings.dart';
 import 'package:daybook/util/units.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -137,6 +144,30 @@ Uint8List _zipOf(String json) {
     ..add(ArchiveFile.bytes('daybook.json', utf8.encode(json)));
   return Uint8List.fromList(ZipEncoder().encode(out));
 }
+
+/// Fails the counts of what is stored while [on] (the reads of
+/// [currentDataCounts], and nothing else).
+class _FailCounts extends QueryInterceptor {
+  var on = false;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (on && statement.contains('count(*) AS n')) {
+      throw StateError('read failed');
+    }
+    return super.runSelect(executor, statement, args);
+  }
+}
+
+const _run = CardioInput(activityCode: '12145', durationSeconds: 1800);
+
+/// The Summary tab's state, which holds its notice.
+NoticeState<SummaryTab> _summary(WidgetTester t) => t
+    .state<NoticeState<SummaryTab>>(find.byType(SummaryTab, skipOffstage: false));
 
 void main() {
   final h = SettingsHarness()..register();
@@ -259,13 +290,15 @@ void main() {
     expect(check.counts.weighIns, 1);
   });
 
-  h.appTest('Export says where it went when the phone says so', (tester) async {
-    h.files.nextSave = const SaveResult(SaveOutcome.saved, '/storage/a.zip');
+  h.appTest('Export names the file when the phone gives a plain file name', (
+    tester,
+  ) async {
+    h.files.nextSave = const SaveResult(SaveOutcome.saved, 'a.zip');
     await h.openApp(tester);
     await h.openSettings(tester);
     await h.tapOn(tester, exportButton);
-    await waitFor(tester, find.text('Saved to /storage/a.zip.'));
-    expect(find.text('Saved to /storage/a.zip.'), findsOneWidget);
+    await waitFor(tester, find.text('Saved as a.zip.'));
+    expect(find.text('Saved as a.zip.'), findsOneWidget);
   });
 
   h.appTest('a cancelled save dialog says nothing, a failed one says so', (
@@ -277,13 +310,13 @@ void main() {
     await h.tapOn(tester, exportButton);
     await settle(tester);
     expect(find.text(S.exportSavedPlain), findsNothing);
-    expect(find.text(S.exportFailed), findsNothing);
+    expect(find.text(S.exportSaveFailed), findsNothing);
     expect(h.files.saved, hasLength(1));
 
     h.files.nextSave = const SaveResult(SaveOutcome.failed);
     await h.tapOn(tester, exportButton);
-    await waitFor(tester, find.text(S.exportFailed));
-    expect(find.text(S.exportFailed), findsOneWidget);
+    await waitFor(tester, find.text(S.exportSaveFailed));
+    expect(find.text(S.exportSaveFailed), findsOneWidget);
   });
 
   h.appTest('a double tap on Export saves once', (tester) async {
@@ -296,6 +329,7 @@ void main() {
     await tester.pump();
     await tester.tap(exportButton, warnIfMissed: false);
     await tester.pump();
+    await waitUntil(tester, () => h.files.saved.isNotEmpty);
     h.files.holdSave!.complete();
     await settle(tester);
     expect(h.files.saved, hasLength(1));
@@ -429,6 +463,7 @@ void main() {
     await pickAndCheck(tester, bytes, until: find.text(S.importConfirmTitle));
     await tester.tap(find.text('Export first'));
     await tester.pump();
+    await waitUntil(tester, () => h.files.saved.isNotEmpty);
     await waitFor(tester, find.text(S.importConfirmTitle), rounds: 100);
     await settle(tester);
     expect(h.files.saved, hasLength(1));
@@ -604,38 +639,248 @@ void main() {
     expect(await h.real(tester, () => h.db.getRestAlert()), isTrue);
   });
 
-  h.appTest('a pending Undo on Home is gone after an import and its rows '
-      'are not put back', (tester) async {
-    final deleted = await h.real(tester, () async {
-      final m = await h.db.saveMeal(
-        now: at('2026-11-12', 8, 0),
-        localDate: '2026-11-12',
-        slotId: 1,
-        lines: [_line('Old toast', 100)],
-      );
-      return h.db.deleteMeal(m.meal.id);
-    });
-    final bytes = await h.real(tester, _backupBytes);
-    await h.openApp(tester);
-    final home = tester.state<HomeScreenState>(find.byType(HomeScreen));
-    home.showFoodResult(FoodDeleted(deleted), (_) {});
-    await settle(tester);
-    expect(find.text('Undo'), findsOneWidget);
+  // The Undo of an old message must not survive an import: it would act on
+  // whatever imported row now has the old id. After a successful import every
+  // tab is built again, so nothing a tab held is left.
+  final undoAnywhere = find.text('Undo', skipOffstage: false);
 
+  Future<void> importOver(
+    WidgetTester tester,
+    Uint8List bytes, {
+    Future<void> Function()? whileAsking,
+  }) async {
     await h.openSettings(tester);
     await pickAndCheck(tester, bytes, until: find.text(S.importConfirmTitle));
+    // The notice's ten seconds pass quickly in fake time: do what shows the
+    // Undo again here, right before the step that must clear it.
+    await whileAsking?.call();
     await tester.tap(find.text('Replace all data'));
     await tester.pump();
     await waitFor(tester, find.textContaining('Imported:'), rounds: 400);
+  }
+
+  Future<DeletedMeal> deletedOldMeal(WidgetTester tester) =>
+      h.real(tester, () async {
+        final m = await h.db.saveMeal(
+          now: at('2026-11-12', 8, 0),
+          localDate: '2026-11-12',
+          slotId: 1,
+          lines: [_line('Old toast', 100)],
+        );
+        return h.db.deleteMeal(m.meal.id);
+      });
+
+  h.appTest('a pending Undo on Home is gone after an import and its rows '
+      'are not put back', (tester) async {
+    final deleted = await deletedOldMeal(tester);
+    final bytes = await h.real(tester, _backupBytes);
+    await h.openApp(tester);
+    final home = tester.state<HomeScreenState>(find.byType(HomeScreen));
+    await importOver(
+      tester,
+      bytes,
+      whileAsking: () async {
+        home.showFoodResult(FoodDeleted(deleted), (_) {});
+        await tester.pump();
+        // Still there right before Replace.
+        expect(undoAnywhere, findsOneWidget);
+      },
+    );
     await tester.pageBack();
     await settle(tester);
     await tester.tap(find.widgetWithText(NavigationDestination, 'Today'));
     await settle(tester);
     // Where the Undo was, there is nothing to tap.
-    expect(find.text('Undo'), findsNothing);
-    expect(home.notice, isNull);
+    expect(undoAnywhere, findsNothing);
+    expect(
+      tester.state<HomeScreenState>(find.byType(HomeScreen)).notice,
+      isNull,
+    );
     // Only the backup's meals are in the database.
     expect((await h.real(tester, () => currentDataCounts(h.db))).meals, 3);
+  });
+
+  h.appTest('a pending Undo on the Summary tab is gone after an import and '
+      'its rows are not put back', (tester) async {
+    final deleted = await deletedOldMeal(tester);
+    final bytes = await h.real(tester, _backupBytes);
+    await h.openApp(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Summary'));
+    await settle(tester);
+    _summary(tester).showFoodResult(FoodDeleted(deleted), (_) {});
+    await settle(tester);
+    expect(undoAnywhere, findsOneWidget);
+    await importOver(
+      tester,
+      bytes,
+      whileAsking: () async {
+        _summary(tester).showFoodResult(FoodDeleted(deleted), (_) {});
+        await tester.pump();
+        expect(undoAnywhere, findsOneWidget);
+      },
+    );
+    await tester.pageBack();
+    await settle(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Summary'));
+    await settle(tester);
+    expect(undoAnywhere, findsNothing);
+    expect(_summary(tester).notice, isNull);
+    expect((await h.real(tester, () => currentDataCounts(h.db))).meals, 3);
+  });
+
+  h.appTest('a pending Undo of a deleted routine on the Workouts tab is gone '
+      'after an import, and the routine stays deleted', (tester) async {
+    await h.real(
+      tester,
+      () => h.db.createRoutine('Push A', [
+        const RoutineExerciseInput(
+          exerciseRef: 'wger:192',
+          exerciseName: 'Bench press',
+          targetSets: 3,
+        ),
+      ], at('2026-11-01', 9, 0)),
+    );
+    // The backup has a deleted routine under the same id (1).
+    final bytes = await h.real(tester, () async {
+      final d = AppDatabase(NativeDatabase.memory());
+      final r = await d.createRoutine('Pull B', [
+        const RoutineExerciseInput(
+          exerciseRef: 'wger:192',
+          exerciseName: 'Bench press',
+          targetSets: 3,
+        ),
+      ], at('2026-11-01', 9, 0));
+      await d.deleteRoutine(r.routine.id);
+      final b = Uint8List.fromList(
+        await exportArchive(
+          d,
+          now: DateTime.utc(2026, 11, 1, 20),
+          appVersion: '1.0.0',
+        ),
+      );
+      await d.close();
+      return b;
+    });
+    await h.openApp(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Workouts'));
+    await settle(tester);
+    await waitFor(tester, find.text('Edit'));
+    await tester.tap(find.text('Edit').first);
+    await settle(tester);
+    await waitFor(tester, find.byTooltip('More options'));
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tap(find.text('Delete routine'));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Routine "Push A" deleted.'), findsOneWidget);
+    expect(undoAnywhere, findsOneWidget);
+
+    await importOver(
+      tester,
+      bytes,
+      whileAsking: () async {
+        // The message is still there right before Replace (its ten seconds
+        // are not up): put it back by deleting nothing more, check it.
+        expect(undoAnywhere, findsOneWidget);
+      },
+    );
+    await tester.pageBack();
+    await settle(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Workouts'));
+    await settle(tester);
+    expect(undoAnywhere, findsNothing);
+    expect(find.textContaining('deleted.'), findsNothing);
+    // The imported routine is still deleted: nothing brought it back.
+    final routines = await h.real(
+      tester,
+      () => h.db.select(h.db.routines).get(),
+    );
+    expect(routines.single.name, 'Pull B');
+    expect(routines.single.archived, isTrue);
+  });
+
+  h.appTest('a pending Undo of a saved cardio session on the Workouts tab is '
+      'gone after an import, and no imported session is deleted', (
+    tester,
+  ) async {
+    await h.real(tester, () async {
+      final table = await MetTable.load();
+      await h.db.saveWeight(180, UnitSystem.imperial, at('2026-11-09', 7, 0));
+      await h.db.saveCardio(table, _run, at('2026-11-12', 7, 0));
+    });
+    // The backup holds two sessions, so the new session's id (2) is one of
+    // its own.
+    final bytes = await h.real(tester, () async {
+      final table = await MetTable.load();
+      final d = AppDatabase(NativeDatabase.memory());
+      await d.saveCardio(table, _run, at('2026-11-01', 7, 0));
+      await d.saveCardio(table, _run, at('2026-11-02', 7, 0));
+      final b = Uint8List.fromList(
+        await exportArchive(
+          d,
+          now: DateTime.utc(2026, 11, 3, 20),
+          appVersion: '1.0.0',
+        ),
+      );
+      await d.close();
+      return b;
+    });
+    await h.openApp(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Workouts'));
+    await settle(tester);
+    await tester.tap(find.text(S.logCardio));
+    await settle(tester);
+    await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
+    await tester.enterText(find.widgetWithText(TextField, 'Duration'), '30');
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.textContaining('Running saved'), findsOneWidget);
+    expect(undoAnywhere, findsOneWidget);
+
+    await importOver(
+      tester,
+      bytes,
+      whileAsking: () async => expect(undoAnywhere, findsOneWidget),
+    );
+    await tester.pageBack();
+    await settle(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Workouts'));
+    await settle(tester);
+    expect(undoAnywhere, findsNothing);
+    expect(find.textContaining('Running saved'), findsNothing);
+    final rows = await h.real(
+      tester,
+      () => h.db.select(h.db.cardioSessions).get(),
+    );
+    expect(rows, hasLength(2));
+    expect(rows.every((r) => r.deletedAtMs == null), isTrue);
+  });
+
+  h.appTest('the Weight tab has no Undo left after an import, and shows the '
+      'imported weigh-ins', (tester) async {
+    final bytes = await h.real(tester, _backupBytes);
+    await h.openApp(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Weight'));
+    await settle(tester);
+    await tester.tap(find.text('+ Log'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, '181.8');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await settle(tester);
+    expect(find.text('Undo'), findsOneWidget);
+    await importOver(tester, bytes);
+    await tester.pageBack();
+    await settle(tester);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Weight'));
+    await settle(tester);
+    expect(undoAnywhere, findsNothing);
+    expect(find.textContaining('78.2 kg'), findsWidgets);
+    expect(find.textContaining('181.8'), findsNothing);
   });
 
   h.appTest('after an import Home and Weight show the imported rows with no '
@@ -689,5 +934,331 @@ void main() {
     await settle(tester);
     expect(find.textContaining('Imported eggs'), findsWidgets);
     expect(find.textContaining('Old toast'), findsNothing);
+  });
+
+  // A7: the copy of a big file by the picker has words on screen.
+
+  h.appTest('while the picker copies the file the screen says it is reading '
+      'the backup', (tester) async {
+    h.files.holdPick = Completer<void>();
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    await tester.ensureVisible(importButton);
+    await settle(tester);
+    await tester.tap(importButton);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(S.importReading), findsOneWidget);
+    h.files.holdPick!.complete();
+    await settle(tester);
+    expect(find.text(S.importReading), findsNothing);
+  });
+
+  // The picker's leftovers are cleaned when Settings opens.
+
+  h.appTest('opening Settings tidies what an interrupted pick left', (
+    tester,
+  ) async {
+    await h.openApp(tester);
+    expect(h.files.tidies, 0);
+    await h.openSettings(tester);
+    expect(h.files.tidies, 1);
+  });
+
+  // A9: the two ways a backup can fail to be saved.
+
+  h.appTest('a backup that could not be built says so, and never opens the '
+      'save dialog', (tester) async {
+    // A table the export reads but the screens here do not.
+    await h.real(
+      tester,
+      () => h.db.customStatement('DROP TABLE learned_matches'),
+    );
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    await h.tapOn(tester, exportButton);
+    await waitFor(tester, find.text(S.exportBuildFailed));
+    expect(find.text(S.exportBuildFailed), findsOneWidget);
+    expect(find.text(S.exportSaveFailed), findsNothing);
+    expect(h.files.saved, isEmpty);
+    // Nothing in the words says to pick another place: nothing was picked.
+    expect(S.exportBuildFailed, isNot(contains('place')));
+    expect(S.exportSaveFailed, contains('different place'));
+  });
+
+  // A11: Export first, when the save does not end well.
+
+  for (final outcome in [SaveOutcome.cancelled, SaveOutcome.failed]) {
+    h.appTest('Export first with a ${outcome.name} save comes back to the '
+        'same question and changes nothing', (tester) async {
+      await h.real(tester, () => _seedNow(h.db));
+      final bytes = await h.real(tester, _backupBytes);
+      final before = await h.real(tester, () => _dump(h.db));
+      h.files.nextSave = SaveResult(outcome);
+      await h.openApp(tester);
+      await h.openSettings(tester);
+      await pickAndCheck(tester, bytes, until: find.text(S.importConfirmTitle));
+      await tester.tap(find.text('Export first'));
+      await tester.pump();
+      await waitUntil(tester, () => h.files.saved.isNotEmpty);
+      await waitFor(tester, find.text(S.importConfirmTitle), rounds: 100);
+      await settle(tester);
+      expect(h.files.saved, hasLength(1));
+      expect(find.text(S.importConfirmTitle), findsOneWidget);
+      expect(find.text('Replace all data'), findsOneWidget);
+      expect(await h.real(tester, () => _dump(h.db)), equals(before));
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      if (outcome == SaveOutcome.failed) {
+        expect(find.text(S.exportSaveFailed), findsOneWidget);
+      }
+    });
+  }
+
+  // A11: Back does nothing while the cover is up.
+
+  h.appTest('Back does nothing while the backup is being read', (
+    tester,
+  ) async {
+    h.files.holdPick = Completer<void>();
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    await tester.ensureVisible(importButton);
+    await settle(tester);
+    await tester.tap(importButton);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(S.importReading), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text(S.settingsTitle), findsOneWidget);
+    expect(find.text(S.importReading), findsOneWidget);
+    h.files.holdPick!.complete();
+    await settle(tester);
+    expect(find.text(S.settingsTitle), findsOneWidget);
+  });
+
+  h.appTest('Back does nothing while the data is being replaced, and the '
+      'import waits for a health read that is running', (tester) async {
+    await h.real(tester, () => _seedNow(h.db));
+    final bytes = await h.real(tester, _backupBytes);
+    await h.real(tester, () => h.db.setHealthOn(true));
+    // The read at the start of the app is running and held.
+    h.store.hold = Completer<void>();
+    await h.openApp(tester);
+    expect(h.store.calls, contains('weights'));
+    await h.openSettings(tester);
+    await pickAndCheck(tester, bytes, until: find.text(S.importConfirmTitle));
+    await tester.tap(find.text('Replace all data'));
+    await tester.pump();
+    await settle(tester);
+    // The import waits for the read, behind the cover.
+    expect(find.text(S.importReplacing), findsOneWidget);
+    expect((await h.real(tester, () => currentDataCounts(h.db))).meals, 1);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text(S.settingsTitle), findsOneWidget);
+    expect(find.text(S.importReplacing), findsOneWidget);
+    h.store.hold!.complete();
+    await waitFor(tester, find.textContaining('Imported:'), rounds: 400);
+    expect(find.textContaining('Imported:'), findsOneWidget);
+    expect((await h.real(tester, () => currentDataCounts(h.db))).meals, 3);
+  });
+
+  // A10: the cover hides what is under it from a screen reader too.
+
+  h.appTest('while the cover is up the content under it is hidden from a '
+      'screen reader and the health privacy row cannot be opened', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    h.files.holdPick = Completer<void>();
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    await tester.scrollUntilVisible(
+      find.text(S.healthPrivacyRow),
+      100,
+      scrollable: scrollIn<SettingsScreen>(),
+    );
+    await settle(tester);
+    // The whole semantics tree as text: what a screen reader can reach.
+    String reachable() => tester.binding.renderViews.first.owner!.semanticsOwner!
+        .rootSemanticsNode!
+        .toStringDeep();
+    expect(reachable(), contains(S.settingsImport));
+    expect(reachable(), contains(S.healthPrivacyRow));
+    await tester.tap(importButton);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(S.importReading), findsOneWidget);
+    expect(reachable(), contains(S.importReading));
+    expect(reachable(), isNot(contains(S.settingsImport)));
+    expect(reachable(), isNot(contains(S.healthPrivacyRow)));
+    // And the row's own tap is off, whatever reaches it.
+    final row = tester.widget<ListTile>(
+      find.widgetWithText(ListTile, S.healthPrivacyRow, skipOffstage: false),
+    );
+    expect(row.onTap, isNull);
+    h.files.holdPick!.complete();
+    await settle(tester);
+    expect(reachable(), contains(S.settingsImport));
+    handle.dispose();
+  });
+
+  // A10: counts that cannot be read must not leave the screen silent.
+
+  h.appTest('counts that cannot be read before the question: the screen says '
+      'so and changes nothing', (tester) async {
+    final fail = _FailCounts();
+    h.db = AppDatabase(NativeDatabase.memory().interceptWith(fail));
+    await h.real(tester, () => _seedNow(h.db));
+    final bytes = await h.real(tester, _backupBytes);
+    final before = await h.real(tester, () => _dump(h.db));
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    fail.on = true;
+    h.files.nextPick = Picked('b.zip', bytes);
+    await h.tapOn(tester, importButton);
+    await waitFor(tester, find.text(S.importCompareFailed), rounds: 400);
+    expect(find.text(S.importCompareFailed), findsOneWidget);
+    expect(find.text(S.importConfirmTitle), findsNothing);
+    expect(find.text(S.importReading), findsNothing);
+    fail.on = false;
+    expect(await h.real(tester, () => _dump(h.db)), equals(before));
+    // The screen is usable again.
+    expect(
+      tester.widget<OutlinedButton>(importButton).onPressed,
+      isNotNull,
+    );
+  });
+
+  h.appTest('counts that cannot be read after the import: it says Imported.', (
+    tester,
+  ) async {
+    final fail = _FailCounts();
+    h.db = AppDatabase(NativeDatabase.memory().interceptWith(fail));
+    await h.real(tester, () => _seedNow(h.db));
+    final bytes = await h.real(tester, _backupBytes);
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    await pickAndCheck(tester, bytes, until: find.text(S.importConfirmTitle));
+    fail.on = true;
+    await tester.tap(find.text('Replace all data'));
+    await tester.pump();
+    await waitFor(tester, find.text(S.importDonePlain), rounds: 400);
+    expect(find.text(S.importDonePlain), findsOneWidget);
+    fail.on = false;
+    expect((await h.real(tester, () => currentDataCounts(h.db))).meals, 3);
+    expect(find.text(S.importReplacing), findsNothing);
+  });
+
+  // A11: a backup that does not say when it was made.
+
+  h.appTest('a backup with no exportedAt shows the question without a date', (
+    tester,
+  ) async {
+    await h.real(tester, () => _seedNow(h.db));
+    final bytes = _mutated(
+      await h.real(tester, _backupBytes),
+      (doc) => doc.remove('exportedAt'),
+    );
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    await pickAndCheck(tester, bytes, until: find.text(S.importConfirmTitle));
+    expect(
+      find.text(
+        'daybook-2026-11-01.zip: 3 meals, 2 weigh-ins, 1 workout, '
+        '0 cardio sessions.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('made'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+  });
+
+  // A11: the message after an import is from what is stored, not the file.
+
+  h.appTest('the Imported message comes from the counts read back after the '
+      'write', (tester) async {
+    // A trigger on this phone's database deletes a workout as it is imported,
+    // so what is stored differs from what the file holds.
+    await h.real(
+      tester,
+      () => h.db.customStatement(
+        'CREATE TRIGGER drop_workout AFTER INSERT ON workouts BEGIN '
+        'DELETE FROM workouts WHERE id = NEW.id; END',
+      ),
+    );
+    final bytes = await h.real(tester, _backupBytes);
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    await pickAndCheck(tester, bytes, until: find.text(S.importConfirmTitle));
+    // The question reports the file: 1 workout.
+    expect(find.textContaining('1 workout'), findsOneWidget);
+    await tester.tap(find.text('Replace all data'));
+    await tester.pump();
+    await waitFor(tester, find.textContaining('Imported:'), rounds: 400);
+    expect(
+      find.textContaining('Imported: 3 meals, 2 weigh-ins, 0 workouts'),
+      findsOneWidget,
+    );
+  });
+
+  // A11: the units switch reaches the set row, the cardio screen and Goals.
+
+  h.appTest('after the units switch a workout set, the cardio screen and the '
+      'Goals screen show kilograms and kilometers', (tester) async {
+    await h.real(tester, () async {
+      await h.db.saveWeight(180, UnitSystem.imperial, at('2026-11-12', 7, 0));
+      final w = await h.db.startEmptyWorkout(at('2026-11-12', 8, 0));
+      await h.db.addExercise(w.workout!.id, 'wger:192', 'Bench press', sets: 1);
+      await h.db.customStatement(
+        'UPDATE workout_sets SET weight_kg = 80, reps = 8',
+      );
+    });
+    await h.openApp(tester);
+    await h.openSettings(tester);
+    await h.tapOn(tester, find.text('kg and cm'));
+    await tester.pageBack();
+    await settle(tester);
+    // The set row of the running workout.
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Workouts'));
+    await settle(tester);
+    await tester.tap(find.text(S.returnToWorkout));
+    await settle(tester);
+    await waitFor(tester, find.text('Bench press'));
+    expect(find.text('80 kg'), findsOneWidget);
+    expect(find.textContaining(' lb'), findsNothing);
+    await tester.pageBack();
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    // The cardio screen.
+    await tester.tap(find.text(S.logCardio));
+    await settle(tester);
+    await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
+    expect(find.text('km'), findsOneWidget);
+    expect(find.text('mi'), findsNothing);
+    await tester.tap(find.byType(CloseButton));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    // The Goals screen.
+    await tester.tap(find.widgetWithText(NavigationDestination, 'More'));
+    await settle(tester);
+    await tester.scrollUntilVisible(
+      find.text(S.moreGoals),
+      100,
+      scrollable: find
+          .descendant(
+            of: find.byType(MoreScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.tap(find.text(S.moreGoals));
+    await settle(tester);
+    await waitFor(tester, find.textContaining('Latest weigh-in'));
+    expect(find.textContaining('Latest weigh-in: 81.6 kg'), findsOneWidget);
+    expect(find.textContaining(' lb'), findsNothing);
   });
 }

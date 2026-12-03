@@ -139,8 +139,9 @@ void main() {
     expect(find.text('Supper'), findsWidgets);
   });
 
-  h.appTest('Remove hides the slot, keeps its meals, and offers no Undo it '
-      'cannot honor', (tester) async {
+  h.appTest('Remove hides the slot, keeps its meals, and offers Undo', (
+    tester,
+  ) async {
     await h.real(tester, () async {
       await h.db.saveMeal(
         now: at('2026-11-10', 18, 0),
@@ -155,7 +156,7 @@ void main() {
       find.text('Removed Dinner. Meals already logged in it are kept.'),
       findsOneWidget,
     );
-    expect(find.text('Undo'), findsNothing);
+    expect(find.text('Undo'), findsOneWidget);
     expect(await order(tester), ['Breakfast', 'Lunch', 'Snack']);
     // The meal is still there, in the hidden slot.
     expect(
@@ -165,6 +166,69 @@ void main() {
     // Its time rule went with it.
     final rules = await h.real(tester, () => h.db.getMealSlotRules());
     expect(rules.where((r) => r.slotId == 3), isEmpty);
+  });
+
+  h.appTest('Undo after Remove brings the slot, its place and every time '
+      'rule back exactly', (tester) async {
+    await h.real(tester, () async {
+      await h.db.saveMeal(
+        now: at('2026-11-10', 8, 0),
+        localDate: '2026-11-10',
+        slotId: 1,
+        lines: [_line('Oats')],
+      );
+    });
+    final before = await h.real(tester, () => h.db.getMealSlotRules());
+    await openSlots(tester);
+    // Breakfast holds the 12:00 am rule.
+    await menu(tester, 'Breakfast', 'Remove');
+    expect(
+      find.text('Removed Breakfast. Meals already logged in it are kept.'),
+      findsOneWidget,
+    );
+    expect(await order(tester), ['Lunch', 'Dinner', 'Snack']);
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    expect(await order(tester), ['Breakfast', 'Lunch', 'Dinner', 'Snack']);
+    final after = await h.real(tester, () => h.db.getMealSlotRules());
+    expect(
+      [for (final r in after) (r.startMinute, r.slotId)],
+      [for (final r in before) (r.startMinute, r.slotId)],
+    );
+    // The message is gone, and its Undo with it: one Undo.
+    expect(find.text('Undo'), findsNothing);
+    expect(find.textContaining('Removed Breakfast'), findsNothing);
+    expect(find.text('Breakfast'), findsWidgets);
+  });
+
+  h.appTest('Undo after Remove is refused in plain words when another slot '
+      'took the name meanwhile', (tester) async {
+    await openSlots(tester);
+    await menu(tester, 'Snack', 'Remove');
+    expect(find.text('Undo'), findsOneWidget);
+    // Another slot with the name appears while the message is showing.
+    await h.real(tester, () => h.db.addMealSlot('Snack'));
+    await settle(tester);
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    expect(find.text('Another slot already has that name.'), findsOneWidget);
+    expect(find.text('Undo'), findsNothing);
+    expect(await order(tester), ['Breakfast', 'Lunch', 'Dinner', 'Snack']);
+    // The new Snack is the slot that is there, not the removed one.
+    final slots = await h.real(tester, () => h.db.mealSlotsWithUse());
+    expect(slots.last.slot.id, isNot(4));
+  });
+
+  h.appTest('adding a slot after Remove replaces the message, so no stale '
+      'Undo is left', (tester) async {
+    await openSlots(tester);
+    await menu(tester, 'Snack', 'Remove');
+    await tester.tap(find.text('+ Add slot'));
+    await settle(tester);
+    await enterName(tester, 'Snack');
+    expect(find.text('Added Snack.'), findsOneWidget);
+    expect(find.text('Undo'), findsNothing);
   });
 
   h.appTest('the last slot cannot be removed, and the screen says why', (

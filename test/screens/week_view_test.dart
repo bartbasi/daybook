@@ -242,6 +242,70 @@ void main() {
     expect(d('Goal 2,071 mg. 48% of the goal.'), findsOneWidget);
   });
 
+  // B4: a typed goal that is the same on every day with food is shown as on
+  // the day. Only a real mean of differing goals is written like an amount.
+  Future<void> sevenSodiumDays(WidgetTester tester) async {
+    for (var i = 0; i < 7; i++) {
+      await h.seedMeal(tester, '2026-11-0${2 + i}', 1, [
+        food('Plate', {Nutrients.energy: 100, Nutrients.iron: 10}),
+      ]);
+    }
+  }
+
+  h.appTest('a typed decimal goal the same on every day shows its decimals on '
+      'the week', (tester) async {
+    h.now = at('2026-11-08', 21, 0);
+    await h.seedGoals(
+      tester: tester,
+      from: at('2026-10-18', 8, 0),
+      overrides: {Nutrients.iron: 28.5},
+    );
+    await sevenSodiumDays(tester);
+    await openWeek(tester);
+    expect(
+      find.descendant(
+        of: row(Nutrients.iron),
+        matching: find.textContaining('% of 28.5'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(row(Nutrients.iron));
+    await settle(tester);
+    await waitFor(tester, find.textContaining('Top foods'));
+    expect(d('Goal 28.5 mg. 35% of the goal.'), findsOneWidget);
+  });
+
+  h.appTest('differing typed goals show as a mean, like an amount', (
+    tester,
+  ) async {
+    h.now = at('2026-11-08', 21, 0);
+    await h.seedGoals(
+      tester: tester,
+      from: at('2026-10-18', 8, 0),
+      overrides: {Nutrients.iron: 28.5},
+    );
+    await h.seedGoals(
+      tester: tester,
+      from: at('2026-11-07', 8, 0),
+      overrides: {Nutrients.iron: 20.5},
+    );
+    await sevenSodiumDays(tester);
+    await openWeek(tester);
+    // Five days at 28.5 and two at 20.5: 183.5 over 7 is 26.21.
+    expect(
+      find.descendant(
+        of: row(Nutrients.iron),
+        matching: find.textContaining('% of 26'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('26.2'), findsNothing);
+    await tester.tap(row(Nutrients.iron));
+    await settle(tester);
+    await waitFor(tester, find.textContaining('Top foods'));
+    expect(d('Goal 26 mg. 38% of the goal.'), findsOneWidget);
+  });
+
   h.appTest('over the week budget the sentence says over, with no minus', (
     tester,
   ) async {

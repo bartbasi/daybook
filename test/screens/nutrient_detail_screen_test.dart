@@ -265,6 +265,55 @@ void main() {
     expect(find.text('Undo'), findsNothing);
   });
 
+  Future<void> chooseTab(WidgetTester tester, String name) async {
+    await tester.tap(find.widgetWithText(NavigationDestination, name));
+    await settle(tester);
+  }
+
+  // B1: the message handed to the tab must not read the closed detail screen,
+  // so a redraw of the tab after the screen is gone must not throw.
+  h.appTest('a deleted-meal message handed to the tab survives leaving the tab '
+      'and coming back, and its Undo works', (tester) async {
+    await openLunchFromDetail(tester);
+    await deleteLunch(tester);
+    await goBack(tester);
+    expect(find.text('Lunch deleted, 776 kcal'), findsOneWidget);
+    await chooseTab(tester, 'Today');
+    await chooseTab(tester, 'Summary');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Lunch deleted, 776 kcal'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    await waitFor(tester, find.text('1,266'));
+    final meals = await tester.runAsync(() => h.db.select(h.db.meals).get());
+    expect(meals, hasLength(2));
+  });
+
+  h.appTest('a saved message handed to the tab survives leaving the tab and '
+      'coming back', (tester) async {
+    await openLunchFromDetail(tester, withParser: true);
+    await tester.tap(
+      find.widgetWithText(
+        FoodLineTile,
+        'Chicken, NS as to part and cooking method, NS as to skin eaten',
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.text('Remove from meal'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await waitFor(tester, d('Lunch saved, 200 kcal'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await goBack(tester);
+    await chooseTab(tester, 'Today');
+    await chooseTab(tester, 'Summary');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Lunch saved, 200 kcal'), findsOneWidget);
+  });
+
   h.appTest('a meal edited and saved from the detail shows the message and the '
       'numbers change', (tester) async {
     await openLunchFromDetail(tester, withParser: true);
@@ -309,6 +358,44 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       '1 banana',
     );
+  });
+
+  // B2: the Undo of "not saved" reopens the food screen from the detail
+  // screen, so it is not handed to the tab; the message is.
+  h.appTest('a not-saved message handed to the tab has no Undo', (tester) async {
+    await openLunchFromDetail(tester);
+    await tester.enterText(find.byType(TextField), '1 banana');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Close'));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    // On the detail screen itself the Undo is there.
+    expect(d('Changes to Lunch not saved'), findsOneWidget);
+    expect(d('Undo'), findsOneWidget);
+    await goBack(tester);
+    expect(find.byType(NutrientDetailScreen), findsNothing);
+    expect(find.text('Changes to Lunch not saved'), findsOneWidget);
+    expect(find.text('Undo'), findsNothing);
+  });
+
+  // B3: the system Back (the phone's gesture or button) hands the message over
+  // the same way as the arrow in the app bar.
+  h.appTest("the system Back hands a deleted meal's Undo to the tab", (
+    tester,
+  ) async {
+    await openLunchFromDetail(tester);
+    await deleteLunch(tester);
+    expect(d('Undo'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(NutrientDetailScreen), findsNothing);
+    expect(find.text('Lunch deleted, 776 kcal'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    await waitFor(tester, find.text('1,266'));
+    final meals = await tester.runAsync(() => h.db.select(h.db.meals).get());
+    expect(meals, hasLength(2));
   });
 
   h.appTest('every food row has a bar of its share', (tester) async {
