@@ -69,7 +69,14 @@ class _Gate extends QueryInterceptor {
 /// preview is on its way. Each read takes the next gate in [queue], if there
 /// is one, and waits for it; with none queued a read goes straight through.
 class _HoldWeights extends QueryInterceptor {
+  _HoldWeights({this.table = 'weight_entries'});
+
+  /// The table whose reads are held (or refused).
+  final String table;
   final queue = <Completer<void>>[];
+
+  /// Every read of the table fails.
+  var fail = false;
 
   @override
   Future<List<Map<String, Object?>>> runSelect(
@@ -77,8 +84,9 @@ class _HoldWeights extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) async {
-    if (statement.contains('weight_entries') && queue.isNotEmpty) {
-      await queue.removeAt(0).future;
+    if (statement.contains(table)) {
+      if (queue.isNotEmpty) await queue.removeAt(0).future;
+      if (fail) throw StateError('unreadable');
     }
     return super.runSelect(executor, statement, args);
   }
@@ -552,7 +560,7 @@ void main() {
     await openApp(tester);
     await openCardio(tester);
     await type(tester, 'Duration', '30');
-    gate.hold = Completer<void>();
+    gate.hold = h.gate();
     await tester.tap(saveButton());
     await tester.pump();
     await tester.tap(saveButton(), warnIfMissed: false);
@@ -1108,6 +1116,36 @@ void main() {
     handle.dispose();
   });
 
+  // The two Change buttons are one node each: a labelled button with a tap
+  // action, not an unlabelled button holding a labelled child.
+  h.appTest('each Change button is one semantics node with its label, the '
+      'button role and a tap action', (tester) async {
+    await weigh(tester);
+    await seed(tester, input());
+    await openApp(tester);
+    final handle = tester.ensureSemantics();
+    await openCardio(tester);
+    await type(tester, 'Duration', '30');
+
+    for (final (finder, label) in [
+      (changeTime(), S.cardioChangeTimeSpoken),
+      (changeEntry(), S.cardioChangeEntrySpoken),
+    ]) {
+      final node = tester.getSemantics(finder);
+      var children = 0;
+      node.visitChildren((_) {
+        children++;
+        return true;
+      });
+      expect(children, 0, reason: '$label has no node of its own inside');
+      final data = node.getSemanticsData();
+      expect(data.label, label);
+      expect(node.flagsCollection.isButton, isTrue, reason: label);
+      expect(data.hasAction(SemanticsAction.tap), isTrue, reason: label);
+    }
+    handle.dispose();
+  });
+
   // A5: a Running, Walking or Cycling row found with Other... is the entry
   // in use, as if chosen with Change.
   h.appTest('Other... with Running already picked: a Running row found there '
@@ -1176,7 +1214,7 @@ void main() {
     await seed(tester, input());
     await openApp(tester);
     await openCardio(tester);
-    final c = Completer<void>();
+    final c = h.gate();
     hold.queue.add(c);
     await type(tester, 'Duration', '3');
     expect(find.text(S.cardioNeedsWeighIn), findsNothing);
@@ -1199,7 +1237,7 @@ void main() {
     await type(tester, 'Duration', '30');
     expect(find.text('383 kcal estimate'), findsOneWidget);
 
-    final c = Completer<void>();
+    final c = h.gate();
     hold.queue.add(c);
     await tester.tap(find.widgetWithText(ChoiceChip, 'Walking'));
     await settle(tester);
@@ -1215,6 +1253,54 @@ void main() {
     expect(find.text('157 kcal estimate'), findsOneWidget);
   });
 
+  h.appTest('a preview that cannot be read says so in the bar, and the '
+      'number the user types is still used', (tester) async {
+    final reads = _HoldWeights();
+    h.db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+    await weigh(tester);
+    await seed(tester, input());
+    await openApp(tester);
+    await openCardio(tester);
+    reads.fail = true;
+    await type(tester, 'Duration', '30');
+    expect(find.text(S.cardioPreviewFailed), findsOneWidget);
+    expect(find.textContaining('kcal estimate'), findsNothing);
+    // Save stays on, and the user's own number wins over the failed estimate.
+    await type(tester, 'Calories (own number)', '300');
+    expect(find.text(S.cardioPreviewFailed), findsNothing);
+    expect(find.text('300 kcal your number'), findsOneWidget);
+    expect(tester.widget<FilledButton>(saveButton()).onPressed, isNotNull);
+    reads.fail = false;
+    await type(tester, 'Duration', '31');
+    expect(find.text(S.cardioPreviewFailed), findsNothing);
+  });
+
+  // The bug of commit 4f5bc51 as a person meets it: typing before the list of
+  // recent activities has loaded. The rows above the fields appear when it
+  // does, and the field (and its cursor, and what was typed) must stay.
+  h.appTest('typing before the recent activities have loaded keeps the text '
+      'and the cursor, and the estimate follows', (tester) async {
+    final reads = _HoldWeights(table: 'cardio_sessions');
+    h.db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+    await weigh(tester);
+    await seed(tester, input());
+    await openApp(tester);
+    final release = h.gate();
+    reads.queue.add(release);
+    await tester.tap(bar('Cardio'));
+    await settle(tester);
+    expect(find.widgetWithText(ActionChip, S.cardioOther), findsNothing);
+    await tester.enterText(field('Duration'), '30');
+    await tester.pump();
+    release.complete();
+    await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
+    await settle(tester);
+
+    expect(focused(tester, 'Duration'), isTrue);
+    expect(tester.widget<TextField>(field('Duration')).controller!.text, '30');
+    expect(find.text('383 kcal estimate'), findsOneWidget);
+  });
+
   // The preview of an older change must not overwrite a newer one.
   h.appTest('an older preview that arrives late does not overwrite a newer '
       'one', (tester) async {
@@ -1225,7 +1311,7 @@ void main() {
     await openApp(tester);
     await openCardio(tester);
 
-    final first = Completer<void>();
+    final first = h.gate();
     hold.queue.add(first); // the read for 30 minutes waits
     await type(tester, 'Duration', '30');
     await type(tester, 'Duration', '60'); // this read goes straight through
@@ -1349,6 +1435,31 @@ void main() {
     final row = (await sessions(tester)).single;
     expect(row.durationSeconds, 25); // the stored seconds, not "0.4" read back
     expect(row.avgHeartRate, 120);
+  });
+
+  // The field takes digits only, so "0.4" with a 5 typed after it would
+  // read "045" (45 minutes) without a word. Tapping the field selects the
+  // text, so the first edit replaces it.
+  h.appTest('a short duration is selected when the field is tapped, so what '
+      'is typed is what is used', (tester) async {
+    await weigh(tester);
+    final s = await seed(
+      tester,
+      const CardioInput(activityCode: running, durationSeconds: 25),
+    );
+    await openApp(tester);
+    await openRow(tester, s.id);
+    await tester.tap(field('Duration'));
+    await tester.pump();
+    final c = tester.widget<TextField>(field('Duration')).controller!;
+    expect(c.text, '0.4');
+    expect(c.selection, const TextSelection(baseOffset: 0, extentOffset: 3));
+    // What the phone sends when 5 is typed over the selected text.
+    await tester.enterText(field('Duration'), '5');
+    await settle(tester);
+    expect(c.text, '5');
+    await save(tester);
+    expect((await sessions(tester)).single.durationSeconds, 300);
   });
 
   // A13
@@ -1650,6 +1761,10 @@ void main() {
       find.widgetWithText(FilledButton, 'Start').first,
     );
     expect(box.top >= 0 && box.bottom <= 568, isTrue, reason: '$box');
+    // Where Log cardio is built already, it is below the Start row.
+    if (logCardio().evaluate().isNotEmpty) {
+      expect(tester.getRect(logCardio()).top, greaterThanOrEqualTo(box.bottom));
+    }
     // The button is on the tab, below the routines: the list builds only what
     // is near the screen, so scroll down to it.
     await tester.scrollUntilVisible(

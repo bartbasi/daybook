@@ -154,6 +154,7 @@ class _CardioScreenState extends State<CardioScreen>
 
   MetTable? _table;
   var _loadFailed = false;
+  var _previewFailed = false;
   var _units = UnitSystem.imperial;
   List<RecentActivity> _recents = const [];
 
@@ -452,10 +453,29 @@ class _CardioScreenState extends State<CardioScreen>
         if (mounted && seq == _seq) setState(() => _gone = true);
         return;
       }
-      // No preview: the bar says nothing new.
+      // No preview: the bar says so, and a number typed by the user is used.
+      if (mounted && seq == _seq) {
+        setState(() {
+          _shown = null;
+          _previewFailed = true;
+        });
+      }
+      return;
     }
     if (!mounted || seq != _seq) return;
-    setState(() => _shown = shown);
+    setState(() {
+      _shown = shown;
+      _previewFailed = false;
+    });
+  }
+
+  /// A stored duration like "0.4" is replaced whole by what is typed next, as
+  /// the field takes digits only and "0.4" plus a 5 would read "045".
+  void _selectShortDuration() {
+    final t = _duration.text;
+    if (t == _initDuration && t.contains('.')) {
+      _duration.selection = TextSelection(baseOffset: 0, extentOffset: t.length);
+    }
   }
 
   void _changed() {
@@ -777,7 +797,7 @@ class _CardioScreenState extends State<CardioScreen>
       headline = S.cardioNeedsWeighIn;
     } else {
       // The preview is on its way: nothing new is said.
-      headline = '';
+      headline = _previewFailed ? S.cardioPreviewFailed : '';
     }
     final chips = <Widget>[];
     if (table != null) {
@@ -831,7 +851,6 @@ class _CardioScreenState extends State<CardioScreen>
             child: Semantics(
               label: S.cardioChangeEntrySpoken,
               excludeSemantics: true,
-              onTap: changeEntry,
               child: const Text(S.change),
             ),
           );
@@ -867,6 +886,7 @@ class _CardioScreenState extends State<CardioScreen>
             border: const OutlineInputBorder(),
           ),
           onChanged: (_) => _changed(),
+          onTap: c == _duration ? _selectShortDuration : null,
           onSubmitted: last ? (_) => _save() : null,
         );
       // The unit is a Text beside the field, as in the weight sheet, so it
@@ -910,7 +930,6 @@ class _CardioScreenState extends State<CardioScreen>
               child: Semantics(
                 label: S.cardioChangeTimeSpoken,
                 excludeSemantics: true,
-                onTap: _saving ? null : _changeTime,
                 child: const Text(S.change),
               ),
             ),

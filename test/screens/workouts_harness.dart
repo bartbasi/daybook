@@ -164,6 +164,17 @@ class WorkoutHarness {
   /// Every call on a channel a permission or notification would use.
   final permissionCalls = <String>[];
 
+  final _gates = <Completer<void>>[];
+
+  /// A completer a test uses to hold a database read or write. It is
+  /// completed when the test ends, pass or fail, so a held query cannot keep
+  /// the database from closing.
+  Completer<void> gate() {
+    final c = Completer<void>();
+    _gates.add(c);
+    return c;
+  }
+
   int get vibrations =>
       platformCalls.where((c) => c == 'HapticFeedback.vibrate').length;
 
@@ -175,6 +186,7 @@ class WorkoutHarness {
       now = at('2026-11-12', 17, 29);
       platformCalls.clear();
       permissionCalls.clear();
+      _gates.clear();
     });
   }
 
@@ -199,12 +211,36 @@ class WorkoutHarness {
           return null;
         });
       }
+      var passed = false;
+      var closeTimedOut = false;
       try {
         await body(tester);
+        passed = true;
       } finally {
+        // A failed test may have left a query held. Let it go, so the close
+        // below does not wait for it for ever and the real failure shows.
+        for (final g in _gates) {
+          if (!g.isCompleted) g.complete();
+        }
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 10));
-        await tester.runAsync(db.close);
+        await tester.pump(const Duration(milliseconds: 10));
+        try {
+          await tester.runAsync(
+            () => db.close().timeout(const Duration(seconds: 5)),
+          );
+        } on TimeoutException {
+          const why =
+              'The database did not close within 5 seconds: a query is still '
+              'held (use h.gate() for a Completer that holds one).';
+          // Do not hide the test's own failure behind this one.
+          if (passed) {
+            closeTimedOut = true;
+          } else {
+            // ignore: avoid_print
+            print(why);
+          }
+        }
         for (final c in [
           'home_widget',
           'home_widget/updates',
@@ -213,6 +249,12 @@ class WorkoutHarness {
           messenger.setMockMethodCallHandler(MethodChannel(c), null);
         }
         messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+        if (closeTimedOut) {
+          fail(
+            'The database did not close within 5 seconds: a query is still '
+            'held (use h.gate() for a Completer that holds one).',
+          );
+        }
       }
     });
   }
@@ -222,6 +264,7 @@ class WorkoutHarness {
     Size size = const Size(400, 800),
     double textScale = 1,
     RestAlert? alert,
+    List<NavigatorObserver> observers = const [],
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -238,6 +281,7 @@ class WorkoutHarness {
         clock: () => now,
         foodsPath: Future.value(''),
         restAlert: alert ?? const LocalRestAlert(),
+        navigatorObservers: observers,
       ),
     );
     await settle(tester);

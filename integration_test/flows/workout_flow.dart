@@ -27,23 +27,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../test/speed/tap_counter.dart';
-import 'weight_flow.dart' show appDatabase, waitFor;
+import 'flow_helpers.dart';
+import 'weight_flow.dart' show appDatabase;
 
 late AppDatabase _db;
-
-// The height of the on-screen keyboard to simulate while a text field has the
-// cursor. Zero on a device, where the real keyboard comes up by itself.
-var _keyboardHeight = 0.0;
-
-Future<void> _keyboard(WidgetTester tester, {required bool up}) async {
-  if (_keyboardHeight == 0) return;
-  if (up) {
-    tester.view.viewInsets = FakeViewPadding(bottom: _keyboardHeight);
-  } else {
-    tester.view.resetViewInsets();
-  }
-  await tester.pump(const Duration(milliseconds: 100));
-}
 
 const _routineName = 'Flow test routine';
 
@@ -53,74 +40,12 @@ const _benchName = 'Bench Press';
 const _secondRef = 'wger:184';
 const _secondName = 'Deadlifts';
 
-/// Pumps, with real time passing for the database, until [done] answers true.
-Future<void> _until(
-  WidgetTester tester,
-  Future<bool> Function() done,
-  String what,
-) async {
-  for (var i = 0; i < 200; i++) {
-    if ((await tester.runAsync(done))!) return;
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 25)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-  fail('Gave up waiting for $what');
-}
-
-Future<void> _waitForWidget(WidgetTester tester, Finder f, String what) async {
-  await waitFor(tester, () => f.evaluate().isNotEmpty, what);
-  // Let a route finish sliding in.
-  await tester.pump(const Duration(milliseconds: 500));
-}
-
-Future<void> _waitUntilGone(WidgetTester tester, Finder f, String what) async {
-  await waitFor(tester, () => f.evaluate().isEmpty, what);
-  await tester.pump(const Duration(milliseconds: 500));
-}
-
-/// Whether a touch at the centre of [f] would reach it.
-bool _hits(WidgetTester tester, Finder f) {
-  final target = tester.renderObject(f);
-  final hit = tester.hitTestOnBinding(tester.getCenter(f));
-  return hit.path.any((e) => identical(e.target, target));
-}
-
-/// With a keyboard up on a small screen, a list also scrolls by itself (the
-/// field with the cursor is brought back into view), and a list ignores
-/// touches while it scrolls like that. A person would tap again a moment
-/// later, so this waits, for up to two seconds, until a touch at the centre
-/// of [f] would reach it. It does not scroll.
-Future<void> _waitForHit(WidgetTester tester, Finder f) async {
-  for (var i = 0; i < 20; i++) {
-    if (_hits(tester, f)) return;
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-  fail('A touch on $f would not reach it after 2 seconds');
-}
-
-/// One counted tap on something that may be below the fold of a small phone:
-/// it is scrolled into view first, then the tap waits for the target to be
-/// hittable (see [_waitForHit]).
-Future<void> _tap(WidgetTester tester, TapCounter taps, Finder f) async {
-  var ready = false;
-  for (var i = 0; i < 20 && !ready; i++) {
-    await tester.ensureVisible(f);
-    await tester.pump(const Duration(milliseconds: 100));
-    ready = _hits(tester, f);
-  }
-  if (!ready) fail('A touch on $f would not reach it after 20 tries');
-  await taps.tap(f);
-  await tester.pump(const Duration(milliseconds: 100));
-}
-
 Finder _startIn(String key) => find.descendant(
   of: find.byKey(ValueKey(key)),
   matching: find.widgetWithText(FilledButton, S.start),
 );
 
-/// The sets of a workout, in order. Plain database call, for inside _until.
+/// The sets of a workout, in order. Plain database call, for inside until.
 Future<List<WorkoutSet>> _rawSets(int workoutId) =>
     (_db.select(_db.workoutSets)
           ..where((s) => s.workoutId.equals(workoutId))
@@ -147,7 +72,7 @@ Future<Set<int>> _workoutIds(WidgetTester tester) async {
 /// The one workout that is not in [before]. Waits for it.
 Future<int> _newWorkout(WidgetTester tester, Set<int> before) async {
   late Set<int> now;
-  await _until(tester, () async {
+  await until(tester, () async {
     final db = _db;
     now = {for (final w in await db.select(db.workouts).get()) w.id};
     return now.difference(before).length == 1;
@@ -155,35 +80,18 @@ Future<int> _newWorkout(WidgetTester tester, Set<int> before) async {
   return now.difference(before).single;
 }
 
-/// One counted tap on a target of a speed number: it must already be in view
-/// without scrolling, as on a phone, so no scroll is hidden in the count.
-Future<void> _tapInView(WidgetTester tester, TapCounter taps, Finder f) async {
-  final box = tester.getRect(f);
-  final view = tester.view.physicalSize / tester.view.devicePixelRatio;
-  expect(
-    box.top >= 0 && box.bottom <= view.height,
-    isTrue,
-    reason:
-        'the target is in view without scrolling: ${box.top} to ${box.bottom} '
-        'of ${view.height}',
-  );
-  await _waitForHit(tester, f);
-  await taps.tap(f);
-  await tester.pump(const Duration(milliseconds: 100));
-}
-
 /// Finishes the open workout and closes its summary: Finish, then Done. Two
 /// counted taps. Ends on the Workouts tab.
 Future<void> _finishAndClose(WidgetTester tester, TapCounter taps) async {
-  await _tap(tester, taps, find.widgetWithText(FilledButton, S.finish));
-  await _waitForWidget(tester, find.text(S.finishTitle), 'the summary');
-  await _tap(tester, taps, find.widgetWithText(FilledButton, S.finishDone));
-  await _waitUntilGone(
+  await flowTap(tester, taps, find.widgetWithText(FilledButton, S.finish));
+  await waitForWidget(tester, find.text(S.finishTitle), 'the summary');
+  await flowTap(tester, taps, find.widgetWithText(FilledButton, S.finishDone));
+  await waitUntilGone(
     tester,
     find.byType(WorkoutScreen),
     'the workout screen to close',
   );
-  await _waitForWidget(tester, find.text(S.startAgainTitle), 'Start again');
+  await waitForWidget(tester, find.text(S.startAgainTitle), 'Start again');
 }
 
 /// Speed targets 4 and 5, then a short check of the whole path from a new
@@ -194,7 +102,7 @@ Future<void> _finishAndClose(WidgetTester tester, TapCounter taps) async {
 /// show while a text field has the cursor, as a phone does. On a device leave
 /// it at zero.
 Future<void> runWorkoutFlow(WidgetTester tester, {double keyboard = 0}) async {
-  _keyboardHeight = keyboard;
+  keyboardHeight = keyboard;
   final db = appDatabase(tester);
   // The screens that are pushed over Home hide it from a finder, so the
   // helpers use this handle, taken while Home is on screen.
@@ -207,53 +115,53 @@ Future<void> runWorkoutFlow(WidgetTester tester, {double keyboard = 0}) async {
 
   try {
     // Workouts tab > + New routine.
-    await _tap(
+    await flowTap(
       tester,
       taps,
       find.widgetWithText(NavigationDestination, S.tabWorkouts),
     );
-    await _waitForWidget(tester, find.text(S.newRoutine), 'the Workouts tab');
-    await _tap(tester, taps, find.text(S.newRoutine));
+    await waitForWidget(tester, find.text(S.newRoutine), 'the Workouts tab');
+    await flowTap(tester, taps, find.text(S.newRoutine));
 
     // Name it. The field has the cursor already, but a tap makes sure.
     final name = find.widgetWithText(TextField, S.routineNameLabel);
-    await _waitForWidget(tester, name, 'the routine editor');
+    await waitForWidget(tester, name, 'the routine editor');
     await taps.tap(name);
-    await _keyboard(tester, up: true);
+    await setKeyboard(tester, up: true);
     await tester.pump();
     await taps.type(name, _routineName);
 
     // + Add exercise, then two exercises from the bundled list.
-    await _tap(tester, taps, find.text(S.addExercise));
+    await flowTap(tester, taps, find.text(S.addExercise));
     final search = find.widgetWithText(TextField, S.pickerSearch);
-    await _waitForWidget(tester, search, 'the exercise picker');
+    await waitForWidget(tester, search, 'the exercise picker');
     for (final (ref, query) in [
       (_benchRef, _benchName),
       (_secondRef, _secondName),
     ]) {
-      await _tap(tester, taps, search);
+      await flowTap(tester, taps, search);
       await tester.pump();
       await taps.type(search, query);
       final add = find.descendant(
         of: find.byKey(ValueKey('row-$ref')),
         matching: find.text(S.pickerAdd),
       );
-      await _waitForWidget(tester, add, '$query in the list');
-      await _tap(tester, taps, add);
+      await waitForWidget(tester, add, '$query in the list');
+      await flowTap(tester, taps, add);
       await tester.pump(const Duration(milliseconds: 300));
     }
     await taps.tap(find.byType(BackButton));
-    await _waitUntilGone(
+    await waitUntilGone(
       tester,
       find.byType(ExercisePickerScreen),
       'the picker to close',
     );
 
     // Save. The editor's name field has the cursor again.
-    await _tap(tester, taps, find.widgetWithText(FilledButton, S.routineSave));
-    await _keyboard(tester, up: false);
+    await flowTap(tester, taps, find.widgetWithText(FilledButton, S.routineSave));
+    await setKeyboard(tester, up: false);
     late int routineId;
-    await _until(tester, () async {
+    await until(tester, () async {
       final found = [
         for (final r in await db.select(db.routines).get())
           if (!routinesBefore.contains(r.id) && r.name == _routineName) r.id,
@@ -273,10 +181,10 @@ Future<void> runWorkoutFlow(WidgetTester tester, {double keyboard = 0}) async {
 
     // Start it: one tap on its row.
     final row = 'routine-$routineId';
-    await _waitForWidget(tester, find.byKey(ValueKey(row)), 'the routine row');
-    await _tap(tester, taps, _startIn(row));
+    await waitForWidget(tester, find.byKey(ValueKey(row)), 'the routine row');
+    await flowTap(tester, taps, _startIn(row));
     final firstId = await _newWorkout(tester, workoutsBefore);
-    await _waitForWidget(
+    await waitForWidget(
       tester,
       find.byType(WorkoutScreen),
       'the workout screen',
@@ -291,28 +199,28 @@ Future<void> runWorkoutFlow(WidgetTester tester, {double keyboard = 0}) async {
     final firstSet = sets.first;
     final typed = firstSet.reps == null;
     if (typed) {
-      await _tap(tester, taps, find.text(S.repsCellEmpty).first);
+      await flowTap(tester, taps, find.text(S.repsCellEmpty).first);
       final reps = find.widgetWithText(TextField, S.setRepsLabel);
-      await _waitForWidget(tester, reps, 'the set sheet');
+      await waitForWidget(tester, reps, 'the set sheet');
       await taps.tap(reps);
-      await _keyboard(tester, up: true);
+      await setKeyboard(tester, up: true);
       await tester.pump();
       await taps.type(reps, '8');
       final weight = find.widgetWithText(TextField, S.setWeightLabel);
-      await _tap(tester, taps, weight);
+      await flowTap(tester, taps, weight);
       await tester.pump();
       await taps.type(weight, '135');
-      await _tap(
+      await flowTap(
         tester,
         taps,
         find.widgetWithText(FilledButton, S.setSheetDone),
       );
-      await _waitUntilGone(tester, reps, 'the set sheet to close');
-      await _keyboard(tester, up: false);
+      await waitUntilGone(tester, reps, 'the set sheet to close');
+      await setKeyboard(tester, up: false);
     }
     // Log it.
-    await _tap(tester, taps, find.byKey(ValueKey('check-${firstSet.id}')));
-    await _until(tester, () async {
+    await flowTap(tester, taps, find.byKey(ValueKey('check-${firstSet.id}')));
+    await until(tester, () async {
       final s = await _rawSets(firstId);
       return s.first.completedAtMs != null;
     }, 'the first set to be logged');
@@ -329,7 +237,7 @@ Future<void> runWorkoutFlow(WidgetTester tester, {double keyboard = 0}) async {
     await _finishAndClose(tester, taps);
     final first = await _workoutRow(tester, firstId);
     expect(first.endedAtMs, isNotNull);
-    await _waitForWidget(
+    await waitForWidget(
       tester,
       find.byKey(ValueKey('again-$firstId')),
       'the workout under Start again',
@@ -338,10 +246,10 @@ Future<void> runWorkoutFlow(WidgetTester tester, {double keyboard = 0}) async {
     // Start again: 1 counted tap, and the one set that was logged comes back
     // prefilled from it. Logging that is 1 counted tap.
     taps = TapCounter(tester);
-    await _tapInView(tester, taps, _startIn('again-$firstId'));
+    await tapInView(tester, taps, _startIn('again-$firstId'));
     taps.expectCount(1, flow: 'Start again');
     final secondId = await _newWorkout(tester, {...workoutsBefore, firstId});
-    await _waitForWidget(
+    await waitForWidget(
       tester,
       find.byType(WorkoutScreen),
       'the second workout screen',
@@ -353,13 +261,13 @@ Future<void> runWorkoutFlow(WidgetTester tester, {double keyboard = 0}) async {
     expect(sets.single.completedAtMs, isNull);
 
     taps = TapCounter(tester);
-    await _tapInView(
+    await tapInView(
       tester,
       taps,
       find.byKey(ValueKey('check-${sets.single.id}')),
     );
     taps.expectCount(1, flow: 'one prefilled set');
-    await _until(tester, () async {
+    await until(tester, () async {
       final s = await _rawSets(secondId);
       return s.single.completedAtMs != null;
     }, 'the prefilled set to be logged');
@@ -369,13 +277,13 @@ Future<void> runWorkoutFlow(WidgetTester tester, {double keyboard = 0}) async {
 
     await _finishAndClose(tester, taps);
     expect((await _workoutRow(tester, secondId)).endedAtMs, isNotNull);
-    await _waitForWidget(
+    await waitForWidget(
       tester,
       find.byKey(ValueKey('again-$secondId')),
       'the second workout under Start again',
     );
   } finally {
-    await _keyboard(tester, up: false);
+    await setKeyboard(tester, up: false);
     // CI removes the app after each entry file. This is for a phone or a
     // simulator that is kept: what the flow added is taken out. Each delete
     // is one statement, with frames in between, because the screens reload
@@ -388,7 +296,7 @@ Future<void> runWorkoutFlow(WidgetTester tester, {double keyboard = 0}) async {
       ];
       await (db.delete(db.workouts)..where((w) => w.id.isIn(added))).go();
     });
-    await _pumpSome(tester);
+    await pumpSome(tester);
     await tester.runAsync(
       () =>
           (db.delete(db.routines)..where(
@@ -397,22 +305,13 @@ Future<void> runWorkoutFlow(WidgetTester tester, {double keyboard = 0}) async {
               ))
               .go(),
     );
-    await _pumpSome(tester);
+    await pumpSome(tester);
     // End on Home, whatever the order of the flows (the workout screen closes
     // by itself when its workout is deleted).
     if (find.byType(WorkoutScreen).evaluate().isEmpty &&
         find.byType(NavigationBar).evaluate().isNotEmpty) {
       await taps.tap(find.widgetWithText(NavigationDestination, S.tabToday));
-      await _pumpSome(tester);
+      await pumpSome(tester);
     }
-  }
-}
-
-Future<void> _pumpSome(WidgetTester tester) async {
-  for (var i = 0; i < 5; i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 25)),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
   }
 }

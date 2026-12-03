@@ -1,0 +1,253 @@
+// Daybook. Copyright 2026 Play, Inc.
+// Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
+
+// The cardio flow (speed target 6) on a real build or in the whole app,
+// written once and used twice: by test/speed/cardio_speed_test.dart (an
+// in-memory database) and by integration_test/flows_test.dart (a real build,
+// the real database). Like the other flows it finds widgets by type and by
+// their words, reads the database through the app's own AppScope, and looks
+// only at the rows its own steps added. Every tap goes through the
+// TapCounter. Typing is not a tap.
+//
+// What it assumes when it starts: nothing about the database. On a fresh
+// install there is no recent activity (so it picks Running with Other...) and
+// maybe no weigh-in (the weight flow runs before it and deletes its own
+// weigh-in, so there is none, but this does not rely on that): the estimate
+// is checked only when the app itself finds a weigh-in for the day. If a
+// Running session was logged on the device before, Running is already picked
+// and Other... still works.
+//
+// The steps: Home > Cardio > Other... > search "running 10 min/mile" > pick
+// the first row (Running, 6-6.3 mph) > Duration 30 > Distance 3.1 > Save >
+// Home lists the session under Exercise. Then Cardio again: Running is
+// picked, Duration has the cursor; type 20, Save: 2 counted taps. Then both
+// sessions are deleted through the screen's menu (Undo is not used), and the
+// flow ends on Home.
+//
+// The two counted target taps (Cardio and Save) never scroll in code: they
+// are in view or the flow fails.
+
+import 'package:daybook/data/database.dart';
+import 'package:daybook/data/goal_data.dart';
+import 'package:daybook/screens/cardio/cardio_screen.dart';
+import 'package:daybook/strings.dart';
+import 'package:daybook/util/units.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../../test/speed/tap_counter.dart';
+import 'flow_helpers.dart';
+import 'weight_flow.dart' show appDatabase, waitFor;
+
+// The row of the search that comes first for the words below: "Running,
+// 6-6.3 mph (10 min/mile)". The search is not a lazy list that has to load:
+// the row is at the top, so no scroll is needed to reach it.
+// This relies on the Compendium's wording: the flow fails with a clear
+// message when the first row is another.
+const _query = 'running 10 min/mile';
+const _pickCode = '12050';
+
+Finder _homeCardio() => find.widgetWithText(FilledButton, S.addCardio);
+Finder _duration() => find.widgetWithText(TextField, S.cardioDuration);
+Finder _distance() => find.widgetWithText(TextField, S.cardioDistance);
+
+bool _hasCursor(WidgetTester tester, Finder field) {
+  final editable = find.descendant(
+    of: field,
+    matching: find.byType(EditableText),
+  );
+  return editable.evaluate().isNotEmpty &&
+      tester.widget<EditableText>(editable).focusNode.hasFocus;
+}
+
+Future<List<CardioSession>> _allRows(WidgetTester tester, AppDatabase db) async =>
+    (await tester.runAsync(() => db.select(db.cardioSessions).get()))!;
+
+/// The one session that is not in [known]. Waits for it.
+Future<CardioSession> _newRow(
+  WidgetTester tester,
+  AppDatabase db,
+  Set<int> known,
+) async {
+  late List<CardioSession> found;
+  await until(tester, () async {
+    found = [
+      for (final r in await db.select(db.cardioSessions).get())
+        if (!known.contains(r.id)) r,
+    ];
+    return found.length == 1;
+  }, 'one new cardio session');
+  return found.single;
+}
+
+/// Waits for the cardio screen to be open and loaded (its chips show), and
+/// for Duration to have the cursor.
+Future<void> _waitForScreen(WidgetTester tester) async {
+  await waitForWidget(
+    tester,
+    find.widgetWithText(ActionChip, S.cardioOther),
+    'the cardio screen',
+  );
+}
+
+Future<void> _waitForCursor(WidgetTester tester, Finder field) async {
+  await waitFor(tester, () => _hasCursor(tester, field), 'the cursor');
+}
+
+/// Brings the Exercise section of Home into view (its header is built
+/// whether or not the rows have loaded), then waits for the row of [id].
+Future<Finder> _exerciseRow(WidgetTester tester, int id) async {
+  final header = find.text(S.homeExercise);
+  // Home's list builds only what is near the screen. A person scrolls to the
+  // Exercise section; this moves the list the same way (not a counted tap, and
+  // not one of the two target taps).
+  final home = tester.state<ScrollableState>(find.byType(Scrollable).first);
+  for (var i = 0; i < 30 && header.evaluate().isEmpty; i++) {
+    final p = home.position;
+    p.jumpTo((p.pixels + 200).clamp(p.minScrollExtent, p.maxScrollExtent));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  final row = find.byKey(ValueKey('cardio-$id'));
+  await waitForWidget(tester, row, 'the session under Exercise');
+  return row;
+}
+
+Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
+  keyboardHeight = keyboard;
+  final db = appDatabase(tester);
+  final before = {for (final r in await _allRows(tester, db)) r.id};
+  final known = {...before};
+  var taps = TapCounter(tester);
+
+  try {
+    // Home > Cardio.
+    await tapInView(tester, taps, _homeCardio());
+    await _waitForScreen(tester);
+    await setKeyboard(tester, up: true);
+    // Other... > search > pick.
+    await flowTap(tester, taps, find.widgetWithText(ActionChip, S.cardioOther));
+    final search = find.widgetWithText(TextField, S.cardioSearchHint);
+    await waitForWidget(tester, search, 'the activity search');
+    await flowTap(tester, taps, search);
+    await tester.pump();
+    await taps.type(search, _query);
+    final pick = find.byKey(const ValueKey('activity-$_pickCode'));
+    await waitForWidget(tester, pick, 'Running 6-6.3 mph in the search');
+    final rows = find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('activity-'),
+    );
+    expect(
+      (rows.evaluate().first.widget.key! as ValueKey<String>).value,
+      'activity-$_pickCode',
+      reason:
+          'the first row of the search for "$_query" is no longer '
+          '$_pickCode: the Compendium wording changed',
+    );
+    await flowTap(tester, taps, pick);
+    await waitUntilGone(
+      tester,
+      find.text(S.cardioSearchTitle),
+      'the search to close',
+    );
+    // Duration 30, Distance 3.1. A tap on each field puts the cursor there.
+    await flowTap(tester, taps, _duration());
+    await tester.pump();
+    await taps.type(_duration(), '30');
+    await flowTap(tester, taps, _distance());
+    await tester.pump();
+    await taps.type(_distance(), '3.1');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tapInView(tester, taps, find.widgetWithText(FilledButton, S.save));
+    await setKeyboard(tester, up: false);
+    final first = await _newRow(tester, db, known);
+    await waitUntilGone(
+      tester,
+      find.byType(CardioScreen),
+      'the cardio screen to close',
+    );
+    expect(first.activityName, 'Running');
+    expect(first.activityCode, _pickCode);
+    expect(first.durationSeconds, 1800);
+    expect(first.distanceMeters, closeTo(milesToMeters(3.1), 1e-9));
+    // The estimate is there when the app finds a weigh-in for the day.
+    final weight = await tester.runAsync(
+      () => db.weightOnOrBefore(first.localDate),
+    );
+    if (weight == null) {
+      expect(first.kcalEstimated, isNull);
+    } else {
+      expect(first.kcalEstimated, closeTo(9.3 * weight.weightKg * 0.5, 1e-9));
+    }
+    known.add(first.id);
+    // Home lists it under Exercise.
+    await _exerciseRow(tester, first.id);
+
+    // Cardio again: Running is picked and Duration has the cursor. Type 20,
+    // Save: 2 counted taps.
+    taps = TapCounter(tester);
+    await tapInView(tester, taps, _homeCardio());
+    await _waitForScreen(tester);
+    await setKeyboard(tester, up: true);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Running'))
+          .selected,
+      isTrue,
+      reason: 'the last activity is picked',
+    );
+    await _waitForCursor(tester, _duration());
+    await taps.type(_duration(), '20');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tapInView(tester, taps, find.widgetWithText(FilledButton, S.save));
+    await setKeyboard(tester, up: false);
+    taps.expectCount(2, flow: 'Log cardio again');
+    final second = await _newRow(tester, db, known);
+    await waitUntilGone(
+      tester,
+      find.byType(CardioScreen),
+      'the cardio screen to close',
+    );
+    expect(second.activityName, 'Running');
+    expect(second.durationSeconds, 1200);
+    expect(second.distanceMeters, isNull);
+    known.add(second.id);
+
+    // Delete both through the menu of the open session (no Undo).
+    for (final id in [second.id, first.id]) {
+      final row = await _exerciseRow(tester, id);
+      await flowTap(tester, taps, row);
+      final menu = find.byTooltip(S.cardioMenu);
+      await waitForWidget(tester, menu, 'the session screen');
+      await flowTap(tester, taps, menu);
+      final delete = find.text(S.delete);
+      await waitForWidget(tester, delete, 'the menu');
+      await flowTap(tester, taps, delete);
+      await waitUntilGone(
+        tester,
+        find.byType(CardioScreen),
+        'the session screen to close',
+      );
+      await until(tester, () async {
+        final r = await (db.select(db.cardioSessions)
+              ..where((c) => c.id.equals(id)))
+            .getSingle();
+        return r.deletedAtMs != null;
+      }, 'the session to be deleted');
+    }
+    // On Home: the screen closes onto it.
+    expect(_homeCardio(), findsOneWidget);
+  } finally {
+    await setKeyboard(tester, up: false);
+    // CI removes the app after each entry file. This is for a phone or a
+    // simulator that is kept: what the flow added is taken out, deleted ones
+    // too.
+    await tester.runAsync(
+      () => (db.delete(db.cardioSessions)
+            ..where((c) => c.id.isNotIn(before)))
+          .go(),
+    );
+    await pumpSome(tester);
+  }
+}

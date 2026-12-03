@@ -1701,4 +1701,6 @@ class S {
       : '$weekday: ${count(eaten)} of ${count(budget)} kcal${over ? ', over' : ''}';
   static String summaryDayEmptySpoken(String weekday, {required bool future}) =>
       '$weekday: ${future ? 'not yet' : 'nothing logged'}';
+  static const cardioPreviewFailed =
+      'Could not work out the estimate. You can still type your own number.';
 }
