@@ -284,6 +284,8 @@ Everything from the cardio screen onward is committed on this computer and not p
 - **An App Store upload may need a privacy manifest line** for a disk-space call inside a package the health plugin uses. A Phase 6 matter.
 - **Google Play will ask for a health data declaration and a privacy policy address** on the store listing. The screen in the app covers only Health Connect's own link.
 - **The device tests cannot count screens pushed**; the 3-tap cardio target's "no second screen" is proven in the local tests only.
+- **The License page's list of Android libraries was built from the plugins' build files and an APK from 13 November**, which is older than health sync, notifications and the link opener. The first CI build of the current app should be read for its real list. Three things wait on that: whether CameraX carries a library called libyuv (BSD), the license of javax.inject (not named on the page because no license file for it is on this computer), and whether anything new came in with the health and link plugins.
+- **One copyright line on the License page is not a word for word copy.** The Android build library's sources carry Oracle lines with different years in different files, and its own sources could not be read here, so the page says "Copyright (c) Oracle and/or its affiliates. All rights reserved." with no years.
 
 ## Not finished
 
