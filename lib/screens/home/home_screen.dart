@@ -23,6 +23,7 @@ import '../../util/units.dart';
 import '../cardio/cardio_screen.dart';
 import '../food/confirm_bar.dart';
 import '../food/food_entry_screen.dart';
+import '../food/notice_state.dart';
 import '../goals/goals_screen.dart';
 import '../weight/weight_sheet.dart';
 import '../workouts/workout_screen.dart';
@@ -52,9 +53,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => HomeScreenState();
 }
 
-class HomeScreenState extends State<HomeScreen> {
-  static const _bannerTime = Duration(seconds: 10);
-
+class HomeScreenState extends State<HomeScreen> with NoticeState<HomeScreen> {
   Stream<List<WeightEntry>>? _weights;
   Stream<List<TrendPoint>>? _trend;
   Stream<UnitSystem>? _units;
@@ -67,15 +66,11 @@ class HomeScreenState extends State<HomeScreen> {
   Stream<WorkoutSummary?>? _running;
   String? _dayFor;
 
-  // The one message above the action bar, with its Undo. The Undo of a deleted
-  // meal holds that meal's rows in memory; they are dropped when the message
-  // goes (one Undo, ten seconds, or another message).
+  // The message above the action bar and its Undo are in [NoticeState].
   //
   // Task 8.2: Import must discard a pending Undo. It would leave the held rows
-  // pointing at a database that Import has replaced. Clear [_notice] (or add a
-  // method here that does) before Import writes.
-  _Notice? _notice;
-  Timer? _bannerTimer;
+  // pointing at a database that Import has replaced. Clear [notice] (or add a
+  // method there that does) before Import writes.
   var _foodOpen = false;
 
   @override
@@ -114,18 +109,6 @@ class HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  @override
-  void dispose() {
-    _bannerTimer?.cancel();
-    super.dispose();
-  }
-
-  void _showNotice(_Notice n) {
-    _bannerTimer?.cancel();
-    _bannerTimer = Timer(_bannerTime, _hideBanner);
-    setState(() => _notice = n);
-  }
-
   /// Opens the weight sheet and shows the confirmation bar after a save.
   /// The + Weight button and the widget link both come here.
   Future<void> openWeightSheet() async {
@@ -133,38 +116,13 @@ class HomeScreenState extends State<HomeScreen> {
     // functions share one guard.
     final saved = await showWeightSheet(context);
     if (saved == null || !mounted) return;
-    _showNotice(
-      _Notice(
+    showNotice(
+      Notice(
         () => _weightMessage(saved, AppScope.of(context).clock().localDate),
         undo: () => _undoWeight(saved),
         failed: S.undoFailed,
       ),
     );
-  }
-
-  void _hideBanner() {
-    if (mounted) setState(() => _notice = null);
-  }
-
-  Future<void> _undo() async {
-    final notice = _notice;
-    if (notice == null || notice.undo == null) return;
-    // Single flight: the message is taken and cleared before anything is
-    // awaited, so a second tap finds nothing to undo.
-    _bannerTimer?.cancel();
-    setState(() => _notice = null);
-    try {
-      await notice.undo!();
-    } catch (_) {
-      // Includes a missing row. The row stays as it was, and the bar says so.
-      if (mounted) _showNotice(_Notice(() => notice.failed));
-    }
-  }
-
-  /// The day a meal was logged for, or null when it is today.
-  String? _dayNamed(String localDate) {
-    final today = AppScope.of(context).clock().localDate;
-    return localDate == today ? null : S.dayWord(localDate, today);
   }
 
   Future<void> _undoWeight(SavedWeight saved) {
@@ -199,68 +157,7 @@ class HomeScreenState extends State<HomeScreen> {
       _foodOpen = false;
     }
     if (!mounted || result == null) return;
-    final db = AppScope.of(context).db;
-    switch (result) {
-      case FoodSaved(:final meal, :final edited):
-        // Built from the stored meal that was read back, not from the text.
-        // An edit has no Undo: the previous version is not kept.
-        _showNotice(
-          _Notice(
-            () => S.mealSaved(
-              meal.slotName,
-              meal.totals[Nutrients.energy],
-              _dayNamed(meal.meal.localDate),
-            ),
-            // Undo of a save deletes the meal. The rows it returns for a later
-            // Undo are not kept: a save's Undo is offered once.
-            undo: edited ? null : () => db.deleteMeal(meal.meal.id),
-            failed: S.undoMealFailed,
-          ),
-        );
-      case FoodLogged(:final meal, :final what):
-        // A whole-meal chip wrote this meal (food-entry frame 12). Undo
-        // deletes it, once, like Undo of a save.
-        _showNotice(
-          _Notice(
-            () => S.mealLogged(
-              meal.slotName,
-              what,
-              meal.totals[Nutrients.energy],
-              _dayNamed(meal.meal.localDate),
-            ),
-            undo: () => db.deleteMeal(meal.meal.id),
-            failed: S.undoMealFailed,
-          ),
-        );
-      case FoodDeleted(:final deleted):
-        final m = deleted.meal;
-        _showNotice(
-          _Notice(
-            () => S.mealDeleted(
-              m.slotName,
-              m.totals[Nutrients.energy],
-              _dayNamed(m.meal.localDate),
-            ),
-            undo: () => db.undoDeleteMeal(deleted),
-            failed: S.undoDeleteMealFailed,
-          ),
-        );
-      case FoodAbandoned(:final draft):
-        _showNotice(
-          _Notice(
-            () => draft.editingMealId != null
-                ? S.mealChangesNotSaved(draft.slotName)
-                : S.mealNotSaved(draft.slotName),
-            undo: () async {
-              // Undo opens the screen again with the text and the picks. It
-              // does not wait for the screen: that screen's own result shows
-              // its own message when it closes.
-              unawaited(openFood(draft: draft));
-            },
-            failed: S.undoMealFailed,
-          ),
-        );
-    }
+    showFoodResult(result, (draft) => unawaited(openFood(draft: draft)));
   }
 
   /// Opens the cardio screen: a new session, or a logged one to [editing].
@@ -274,13 +171,13 @@ class HomeScreenState extends State<HomeScreen> {
     final k = row.effectiveKcal;
     final kcal = k == null ? null : roundForDisplay(k);
     final name = S.cardioName(row.activityName);
-    final day = _dayNamed(row.localDate);
+    final day = dayNamed(row.localDate);
     switch (result) {
       case CardioSaved(:final edited):
         // Built from the stored row that was read back. An edit has no Undo:
         // the previous version is not kept.
-        _showNotice(
-          _Notice(
+        showNotice(
+          Notice(
             () => edited
                 ? S.cardioChanged(name, kcal, day)
                 : S.cardioSaved(name, kcal, day),
@@ -293,8 +190,8 @@ class HomeScreenState extends State<HomeScreen> {
           ),
         );
       case CardioDeleted():
-        _showNotice(
-          _Notice(
+        showNotice(
+          Notice(
             () => S.cardioDeleted(name, kcal, day),
             undo: () async {
               await db.undoDeleteCardio(row.id);
@@ -372,10 +269,10 @@ class HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        if (_notice != null)
+        if (notice != null)
           ConfirmBar(
-            message: _notice!.message(),
-            onUndo: _notice!.undo == null ? null : _undo,
+            message: notice!.message(),
+            onUndo: notice!.undo == null ? null : undoNotice,
           ),
         if (running != null)
           _WorkoutBar(
@@ -491,17 +388,6 @@ class HomeScreenState extends State<HomeScreen> {
       S.whenInSentence(s.row.localDate, minute, today),
     );
   }
-}
-
-/// The message above the action bar. [message] is read each time the bar is
-/// drawn. A null [undo] means no Undo button. [failed] replaces the message,
-/// with no Undo, when the Undo did not work.
-class _Notice {
-  const _Notice(this.message, {this.undo, this.failed = ''});
-
-  final String Function() message;
-  final Future<void> Function()? undo;
-  final String failed;
 }
 
 /// "Workout running, 23 min. Return" above the three buttons (home.html note

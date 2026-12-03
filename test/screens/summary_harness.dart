@@ -1,6 +1,8 @@
 // Daybook. Copyright 2026 Play, Inc.
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
+import 'dart:async';
+
 import 'package:daybook/app.dart';
 import 'package:daybook/clock.dart';
 import 'package:daybook/data/database.dart';
@@ -8,6 +10,8 @@ import 'package:daybook/data/food_data.dart';
 import 'package:daybook/data/goal_data.dart';
 import 'package:daybook/data/nutrients.dart';
 import 'package:daybook/math/calorie_budget.dart';
+import 'package:daybook/parser/parse_worker.dart';
+import 'package:daybook/parser/parser.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -41,9 +45,16 @@ Future<void> waitFor(WidgetTester tester, Finder finder) async {
   }
 }
 
-/// Fails reads of a table while [failReadsOf] is set.
+/// Fails reads of a table while [failReadsOf] is set, holds every read until
+/// [hold] completes (the harness completes it when a test ends), and counts
+/// the reads.
 class Gate extends QueryInterceptor {
   String? failReadsOf;
+  Completer<void>? hold;
+  var selects = 0;
+
+  /// The text of every read, in order.
+  final log = <String>[];
 
   @override
   Future<List<Map<String, Object?>>> runSelect(
@@ -51,6 +62,9 @@ class Gate extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) async {
+    selects++;
+    log.add(statement);
+    await hold?.future;
     final bad = failReadsOf;
     if (bad != null && statement.contains(bad)) throw StateError('read failed');
     return super.runSelect(executor, statement, args);
@@ -105,6 +119,9 @@ class SummaryHarness {
       try {
         await body(tester);
       } finally {
+        // A held read would keep the database from closing.
+        final held = gate.hold;
+        if (held != null && !held.isCompleted) held.complete();
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 10));
         await tester.runAsync(db.close);
@@ -116,6 +133,7 @@ class SummaryHarness {
     WidgetTester tester, {
     Size size = const Size(400, 800),
     double textScale = 1,
+    Parser? parser,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -123,7 +141,15 @@ class SummaryHarness {
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
-      DaybookApp(db: db, clock: () => now, foodsPath: Future.value('')),
+      DaybookApp(
+        db: db,
+        clock: () => now,
+        foodsPath: Future.value(''),
+        // Only a test that saves in the food screen needs a parser.
+        workerFactory: parser == null
+            ? null
+            : (_) => ParseWorker.inlineWith(parser),
+      ),
     );
     await settle(tester);
   }
@@ -142,6 +168,7 @@ class SummaryHarness {
     double p = 150,
     double c = 227,
     double f = 70,
+    Map<int, double>? overrides,
     required WidgetTester tester,
   }) => tester.runAsync(
     () => db.saveGoals(
@@ -153,6 +180,7 @@ class SummaryHarness {
         protein: p,
         carbs: c,
         fat: f,
+        nutrientOverrides: overrides,
       ),
       from ?? at('2026-11-01', 8, 0),
     ),
@@ -191,7 +219,11 @@ class SummaryHarness {
       );
 
   /// The sample day of summary.html frame 1: breakfast (slot 1) and lunch
-  /// (slot 2), goals 2,138 and a 383 kcal run. Eaten 1,265; left 1,256.
+  /// (slot 2), goals 2,138 and a 383.44 kcal run. The foods are fractional on
+  /// purpose: 175.6 + 314.4 + 575.4 + 200.4 = 1,265.8 is shown 1,266, where
+  /// rounding each food first gives 1,265. Exercise shows 383, so left is
+  /// 2,138 + 383 - 1,266 = 1,255. Protein 86.6 g shows 87 (the foods round to
+  /// 86), fat 48.6 g shows 49.
   Future<void> sampleDay(
     WidgetTester tester, {
     String date = '2026-11-12',
@@ -201,10 +233,10 @@ class SummaryHarness {
       food(
         'Egg, whole, cooked, NS as to cooking method',
         {
-          Nutrients.energy: 176,
-          Nutrients.protein: 12,
+          Nutrients.energy: 175.6,
+          Nutrients.protein: 12.4,
           Nutrients.carbs: 1,
-          Nutrients.fat: 12,
+          Nutrients.fat: 12.4,
           Nutrients.cholesterol: 372,
         },
         ref: 'usda:egg',
@@ -214,10 +246,10 @@ class SummaryHarness {
       food(
         'Bread, sour dough, toasted',
         {
-          Nutrients.energy: 314,
-          Nutrients.protein: 8,
+          Nutrients.energy: 314.4,
+          Nutrients.protein: 8.4,
           Nutrients.carbs: 33,
-          Nutrients.fat: 18,
+          Nutrients.fat: 17.6,
           Nutrients.fiber: 2.5,
         },
         ref: 'usda:bread',
@@ -229,8 +261,8 @@ class SummaryHarness {
       food(
         'Chicken, NS as to part and cooking method, NS as to skin eaten',
         {
-          Nutrients.energy: 575,
-          Nutrients.protein: 66,
+          Nutrients.energy: 575.4,
+          Nutrients.protein: 65.8,
           Nutrients.carbs: 20,
           Nutrients.fat: 15.5,
           Nutrients.cholesterol: 307,
@@ -244,12 +276,12 @@ class SummaryHarness {
         unit: 'g',
       ),
       food('Apple, raw', {
-        Nutrients.energy: 200,
+        Nutrients.energy: 200.4,
         Nutrients.protein: 0,
         Nutrients.carbs: 33,
-        Nutrients.fat: 3,
+        Nutrients.fat: 3.1,
       }, ref: 'usda:apple'),
     ]);
-    await seedRun(tester, 383, date);
+    await seedRun(tester, 383.44, date);
   }
 }

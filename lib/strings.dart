@@ -11,6 +11,10 @@ import 'util/units.dart';
 //   android/app/src/main/AndroidManifest.xml (app label)
 //   android/app/src/main/res/values/widget_strings.xml (widget name and
 //     description in the widget picker)
+//   android/app/src/main/res/values/strings.xml (the title and
+//     text that Health Connect asks for; test/platform/health_privacy_native_test.dart
+//     checks that they say the same as healthPrivacyTitle and healthPrivacyText
+//     below)
 //   ios/Runner/Info.plist (CFBundleDisplayName)
 //   ios/WeightWidget/WeightWidget.swift (widget name and description in the
 //     widget gallery)
@@ -1579,17 +1583,23 @@ class S {
 
   /// 'Budget 2,521 = goal 2,138 + exercise 383. 1,255 left.' Every number is
   /// one of the day budget's shown numbers, so it adds up.
-  static String summaryBudgetLine(int goal, int exercise, int left) =>
-      'Budget ${count(goal + exercise)} = goal ${count(goal)} '
-      '+ exercise ${count(exercise)}. '
-      '${count(left.abs())} ${left < 0 ? 'over' : 'left'}.';
-  static String summaryBudgetSpoken(
-    int eaten,
+  static String summaryBudgetLine(
+    int budget,
     int goal,
     int exercise,
     int left,
   ) =>
-      '${count(eaten)} kcal eaten. Budget ${count(goal + exercise)}: '
+      'Budget ${count(budget)} = goal ${count(goal)} '
+      '+ exercise ${count(exercise)}. '
+      '${count(left.abs())} ${left < 0 ? 'over' : 'left'}.';
+  static String summaryBudgetSpoken(
+    int eaten,
+    int budget,
+    int goal,
+    int exercise,
+    int left,
+  ) =>
+      '${count(eaten)} kcal eaten. Budget ${count(budget)}: '
       'goal ${count(goal)} plus exercise ${count(exercise)}. '
       '${count(left.abs())} ${left < 0 ? 'over' : 'left'}.';
   static String summaryEatenSpoken(int eaten) => '${count(eaten)} kcal eaten.';
@@ -1611,6 +1621,16 @@ class S {
       '${nutrientNumber(v, unit)} ${nutrientUnit(unit)}';
   static String nutrientAmountSpoken(double v, String unit) =>
       '${nutrientNumber(v, unit)} ${unitSpoken(unit)}';
+
+  /// A goal as the Goals and Other nutrients screens show it: whole numbers
+  /// with their thousands comma, otherwise the decimals the goal has ("28.5",
+  /// "1.25"), to two places so a week's mean of goals stays short.
+  static String goalNumber(double v) =>
+      v == v.roundToDouble() ? count(v.round()) : _trimmed(v, 2);
+  static String goalAmount(double v, String unit) =>
+      '${goalNumber(v)} ${nutrientUnit(unit)}';
+  static String goalAmountSpoken(double v, String unit) =>
+      '${goalNumber(v)} ${unitSpoken(unit)}';
   static String unitSpoken(String unit) => switch (unit) {
     'kcal' => 'kilocalories',
     'g' => 'grams',
@@ -1619,19 +1639,28 @@ class S {
     _ => unit,
   };
 
-  /// '58% of 150', or 'goal 0' for a goal of 0 (no percent), or 'no goal'.
-  static String summaryAgainstGoal(int? percent, String? goal) =>
-      goal == null
+  /// '58% of 150', or 'goal 0 g' for a goal of 0 (no percent), or 'no goal'.
+  /// [goal] is the number, [goalWithUnit] the number and its unit.
+  static String summaryAgainstGoal(
+    int? percent,
+    String? goal,
+    String? goalWithUnit,
+  ) => goal == null
       ? summaryNoGoal
       : percent == null
-      ? 'goal $goal'
+      ? 'goal $goalWithUnit'
       : '$percent% of $goal';
-  static String summaryAgainstGoalSpoken(int? percent, String? goal) =>
-      goal == null
+
+  /// The spoken form says the unit of the goal in both cases.
+  static String summaryAgainstGoalSpoken(int? percent, String? goalSpoken) =>
+      goalSpoken == null
       ? summaryNoGoal
       : percent == null
-      ? 'goal $goal'
-      : '$percent percent of $goal';
+      ? 'goal $goalSpoken'
+      : '$percent percent of $goalSpoken';
+
+  /// '62%': a food's share of a nutrient.
+  static String summaryShare(int share) => '$share%';
 
   /// 'Protein, 86 grams, 58 percent of 150' and its over and not listed forms.
   static String summaryRowSpoken({
@@ -1645,6 +1674,9 @@ class S {
   // The nutrient screens.
   static const summaryNotListedDay =
       "None of this day's foods has a value for it, so there is no total.";
+  static String summaryNotListedNote(bool today) =>
+      '"not listed": none of ${today ? "today's" : "this day's"} foods has a '
+      'value for it in the data, so no total is shown rather than a wrong 0.';
   static const summaryNotListedWeek =
       "None of this week's foods has a value for it, so there is no total.";
   static const summaryDailyAverage = 'Daily average';
@@ -1669,7 +1701,13 @@ class S {
 
   /// '200 g, lunch': the amount as logged and the meal's name.
   static String summaryFoodWhat(double q, String unit, String slot) =>
-      '${quantityText(q)}${unit.isEmpty ? '' : ' $unit'}, ${slot.toLowerCase()}';
+      '${quantityText(q)}${unit.isEmpty ? '' : ' $unit'}, ${_slotInSentence(slot)}';
+
+  /// 'Lunch' reads 'lunch'; 'BBQ' and 'Late Snack' stay as they are.
+  static String _slotInSentence(String slot) =>
+      slot.isEmpty || slot.substring(1) != slot.substring(1).toLowerCase()
+      ? slot
+      : slot[0].toLowerCase() + slot.substring(1);
   static String summaryFoodSpoken(
     String name,
     String amount,
@@ -1701,6 +1739,21 @@ class S {
       : '$weekday: ${count(eaten)} of ${count(budget)} kcal${over ? ', over' : ''}';
   static String summaryDayEmptySpoken(String weekday, {required bool future}) =>
       '$weekday: ${future ? 'not yet' : 'nothing logged'}';
-  static const cardioPreviewFailed =
-      'Could not work out the estimate. You can still type your own number.';
+  static const cardioPreviewFailed = 'Could not work out the estimate.';
+
+  // Health sync privacy text (task 7.1). Shown by the Settings row, and the same
+  // sentences are in the native screen that Health Connect opens.
+  static const healthPrivacyTitle = 'Your health data';
+  static const healthPrivacyText =
+      'Health sync is off until you turn it on in Settings. When it is on, '
+      '$appName reads your weigh-ins and workouts from Health Connect and keeps '
+      'them on this phone, in the $appName database.\n\n'
+      '$appName only reads. It never writes anything to Health Connect.\n\n'
+      'On Android, Health Connect lists Steps as well, because workouts cannot '
+      'be read without it. $appName does not keep step counts.\n\n'
+      'Nothing is sent anywhere else. $appName has no accounts, no ads and no '
+      'tracking.\n\n'
+      'You can turn sync off in Settings at any time. Entries already read stay '
+      'in $appName until you delete them. You can also take away $appName '
+      'access in Health Connect.';
 }

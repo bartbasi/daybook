@@ -106,8 +106,12 @@ class NutrientRow extends StatelessWidget {
     final unit = Nutrients.byId(id)!.unit;
     final name = S.nutrientName(id);
     final t = total;
-    final goalText = goal == null ? null : S.nutrientNumber(goal!, unit);
-    final against = S.summaryAgainstGoal(percent, goalText);
+    final g = goal;
+    final against = S.summaryAgainstGoal(
+      percent,
+      g == null ? null : S.goalNumber(g),
+      g == null ? null : S.goalAmount(g, unit),
+    );
     final amount = t == null ? null : S.nutrientAmount(t, unit);
     final p = percent;
     // Not listed has no percent, so no fill: an empty bar.
@@ -121,7 +125,10 @@ class NutrientRow extends StatelessWidget {
         name: name,
         amount: t == null ? null : S.nutrientAmountSpoken(t, unit),
         over: over,
-        against: S.summaryAgainstGoalSpoken(percent, goalText),
+        against: S.summaryAgainstGoalSpoken(
+          percent,
+          g == null ? null : S.goalAmountSpoken(g, unit),
+        ),
       ),
       child: InkWell(
         onTap: onTap,

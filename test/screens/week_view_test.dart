@@ -256,10 +256,18 @@ void main() {
           greaterThanOrEqualTo(48),
         );
         expect(find.text('Mon'), findsOneWidget);
-        expect(
-          find.byType(DayBarPainter),
-          findsNothing,
-        ); // a painter, not a widget
+        // The seven bars are painted at their full height, each in its own
+        // column of the width.
+        final paints = find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is DayBarPainter,
+        );
+        expect(paints, findsNWidgets(7));
+        for (var i = 0; i < 7; i++) {
+          final size = tester.getSize(paints.at(i));
+          expect(size.height, 140);
+          expect(size.width, greaterThan(0));
+          expect(size.width, lessThanOrEqualTo(width / 7));
+        }
         expect(bars(tester), hasLength(7));
       });
     }

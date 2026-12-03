@@ -12,6 +12,9 @@ import 'nutrient_detail_screen.dart';
 import 'nutrient_row.dart';
 import 'week_view.dart';
 
+/// The bar on the calories card, for tests.
+const caloriesBar = Key('calories-bar');
+
 /// The Summary tab (summary.html frames 1 and 3): a day or a week, with < and
 /// > to move and a Day / Week switch. Opening the tab shows today. Home's
 /// budget card selects this tab, so it shows Home's day (today).
@@ -25,7 +28,7 @@ class SummaryTab extends StatefulWidget {
   /// Today's date from the clock. The shell computes it on every redraw.
   final String today;
 
-  /// Whether this is the tab on screen. Choosing the tab brings back today.
+  /// Whether this is the tab on screen. Leaving the tab brings back today.
   final bool selected;
 
   @override
@@ -36,7 +39,7 @@ class _SummaryTabState extends State<SummaryTab> {
   late String _day = widget.today;
   var _week = false;
 
-  // Raised each time the tab is chosen, so the list starts at the top.
+  // Raised each time the tab is left, so the list starts at the top.
   var _opened = 0;
 
   Stream<DaySummary>? _dayStream;
@@ -62,7 +65,10 @@ class _SummaryTabState extends State<SummaryTab> {
   @override
   void didUpdateWidget(SummaryTab old) {
     super.didUpdateWidget(old);
-    if (widget.selected && !old.selected) {
+    // The reset is when the tab is left, not when it is chosen: a hidden tab
+    // then never keeps the costly week stream alive, and today's day is ready
+    // when the user comes back.
+    if (!widget.selected && old.selected) {
       _day = widget.today;
       _week = false;
       _opened++;
@@ -75,8 +81,9 @@ class _SummaryTabState extends State<SummaryTab> {
     _follow();
   }
 
-  bool get _atEnd =>
-      _week ? mondayOf(_day) == mondayOf(widget.today) : _day == widget.today;
+  bool get _atEnd => _week
+      ? mondayOf(_day).compareTo(mondayOf(widget.today)) >= 0
+      : _day.compareTo(widget.today) >= 0;
 
   void _move(int direction) {
     final step = _week ? 7 : 1;
@@ -100,33 +107,44 @@ class _SummaryTabState extends State<SummaryTab> {
     return ContentWidth(
       child: Column(
         children: [
+          // The title has its row and the switch has its own under it
+          // (summary.html frame 1), so a large text size never breaks the
+          // title.
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      S.tabSummary,
-                      style: theme.textTheme.headlineSmall,
-                    ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Semantics(
+                header: true,
+                // Shrinks to fit rather than break the word at the largest text.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    S.tabSummary,
+                    style: theme.textTheme.headlineSmall,
                   ),
                 ),
-                SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  style: SegmentedButton.styleFrom(
-                    fixedSize: const Size.fromHeight(48),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                  ),
-                  segments: const [
-                    ButtonSegment(value: false, label: Text(S.summaryDay)),
-                    ButtonSegment(value: true, label: Text(S.summaryWeek)),
-                  ],
-                  selected: {_week},
-                  onSelectionChanged: (s) => _setWeek(s.first),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SegmentedButton<bool>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  fixedSize: const Size.fromHeight(48),
+                  tapTargetSize: MaterialTapTargetSize.padded,
                 ),
-              ],
+                segments: const [
+                  ButtonSegment(value: false, label: Text(S.summaryDay)),
+                  ButtonSegment(value: true, label: Text(S.summaryWeek)),
+                ],
+                selected: {_week},
+                onSelectionChanged: (s) => _setWeek(s.first),
+              ),
             ),
           ),
           Padding(
@@ -181,6 +199,7 @@ class _SummaryTabState extends State<SummaryTab> {
       return _DayView(
         key: ValueKey('day-$_day-$_opened'),
         summary: d,
+        today: widget.today,
         onNutrient: (n) => Navigator.of(context).push<void>(
           MaterialPageRoute(
             builder: (_) => NutrientDetailScreen.day(
@@ -221,9 +240,15 @@ class _SummaryTabState extends State<SummaryTab> {
 
 /// One day: the calories card, then every nutrient against its goal.
 class _DayView extends StatelessWidget {
-  const _DayView({super.key, required this.summary, required this.onNutrient});
+  const _DayView({
+    super.key,
+    required this.summary,
+    required this.today,
+    required this.onNutrient,
+  });
 
   final DaySummary summary;
+  final String today;
   final void Function(NutrientLine line) onNutrient;
 
   @override
@@ -244,6 +269,7 @@ class _DayView extends StatelessWidget {
               ? S.summaryEatenSpoken(eaten)
               : S.summaryBudgetSpoken(
                   eaten,
+                  summary.shownBudget!,
                   b.shownGoal,
                   b.shownAddBack,
                   b.shownLeft,
@@ -267,9 +293,26 @@ class _DayView extends StatelessWidget {
                     const SizedBox(height: 8),
                     Text(
                       S.summaryBudgetLine(
+                        summary.shownBudget!,
                         b.shownGoal,
                         b.shownAddBack,
                         b.shownLeft,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    // Eaten of the budget; full and hatched when over.
+                    SizedBox(
+                      height: 8,
+                      child: CustomPaint(
+                        key: caloriesBar,
+                        painter: NutrientBarPainter(
+                          fraction: summary.over || summary.shownBudget! <= 0
+                              ? (eaten > 0 ? 1.0 : 0.0)
+                              : (eaten / summary.shownBudget!).clamp(0.0, 1.0),
+                          hatched: summary.over,
+                          fill: theme.colorScheme.primary,
+                          track: theme.colorScheme.surfaceContainerHighest,
+                        ),
                       ),
                     ),
                   ],
@@ -302,6 +345,15 @@ class _DayView extends StatelessWidget {
               percent: n.percent,
               over: n.over,
               onTap: () => onNutrient(n),
+            ),
+          // What "not listed" means, only when a row says it.
+          if (summary.nutrients.any((n) => n.total == null))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                S.summaryNotListedNote(summary.localDate == today),
+                style: theme.textTheme.bodySmall,
+              ),
             ),
         ],
         const SizedBox(height: 16),

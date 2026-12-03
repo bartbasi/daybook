@@ -1,6 +1,8 @@
 // Daybook. Copyright 2026 Play, Inc.
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
@@ -10,7 +12,10 @@ import '../../data/nutrients.dart';
 import '../../data/summary_data.dart';
 import '../../strings.dart';
 import '../../util/dates.dart';
+import '../food/confirm_bar.dart';
 import '../food/food_entry_screen.dart';
+import '../food/notice_state.dart';
+import 'nutrient_row.dart';
 
 /// Which foods gave the most of one nutrient (summary.html frame 2), for a day
 /// or for a week. A day's foods are tapped to open their meal in Food entry;
@@ -50,11 +55,30 @@ class NutrientDetailScreen extends StatefulWidget {
   State<NutrientDetailScreen> createState() => _NutrientDetailScreenState();
 }
 
-class _NutrientDetailScreenState extends State<NutrientDetailScreen> {
+class _NutrientDetailScreenState extends State<NutrientDetailScreen>
+    with NoticeState<NutrientDetailScreen>, WidgetsBindingObserver {
   Stream<DaySummary>? _daySummary;
   Stream<TopFoods<TopFood>>? _dayFoods;
   Stream<TopFoods<WeekTopFood>>? _weekFoods;
   var _opening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Left open across midnight, "today" is read again from the clock.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) setState(() {});
+  }
 
   @override
   void didChangeDependencies() {
@@ -69,29 +93,42 @@ class _NutrientDetailScreenState extends State<NutrientDetailScreen> {
     }
   }
 
-  Future<void> _openMeal(int mealId) async {
+  /// Today by the clock now, not the day this screen was opened on.
+  String get _today => AppScope.of(context).clock().localDate;
+
+  /// Opens a logged meal, or the screen again from a [draft], and shows what
+  /// happened on this screen, as Home does.
+  Future<void> _openFood({int? mealId, FoodDraft? draft}) async {
     if (_opening) return; // a fast double tap opens one screen
     _opening = true;
+    final FoodEntryResult? result;
     try {
       final db = AppScope.of(context).db;
-      final meal = await db.loadMeal(mealId);
-      if (meal == null || !mounted) return;
-      await Navigator.of(context, rootNavigator: true).push<FoodEntryResult>(
-        MaterialPageRoute(
-          builder: (_) => FoodEntryScreen(date: widget.day, editing: meal),
-        ),
-      );
+      final meal = mealId == null ? null : await db.loadMeal(mealId);
+      if ((mealId != null && meal == null) || !mounted) return;
+      result = await Navigator.of(context, rootNavigator: true)
+          .push<FoodEntryResult>(
+            MaterialPageRoute(
+              builder: (_) => FoodEntryScreen(
+                date: widget.day,
+                editing: meal,
+                draft: draft,
+              ),
+            ),
+          );
     } finally {
       _opening = false;
     }
+    if (!mounted || result == null) return;
+    showFoodResult(result, (draft) => unawaited(_openFood(draft: draft)));
   }
 
   @override
   Widget build(BuildContext context) {
     final week = widget.week != null;
     final range = week
-        ? S.summaryWeekRange(widget.day, addDays(widget.day, 6), widget.today)
-        : S.dayShort(widget.day, widget.today);
+        ? S.summaryWeekRange(widget.day, addDays(widget.day, 6), _today)
+        : S.dayShort(widget.day, _today);
     return Scaffold(
       appBar: AppBar(
         title: Column(
@@ -103,74 +140,85 @@ class _NutrientDetailScreenState extends State<NutrientDetailScreen> {
         ),
       ),
       body: SafeArea(
-        child: ContentWidth(
-          child: week
-              ? StreamBuilder<TopFoods<WeekTopFood>>(
-                  stream: _weekFoods,
-                  builder: (context, foods) => _body(
-                    context,
-                    failed: foods.hasError,
-                    loaded: foods.hasData,
-                    total: widget.week!.average,
-                    goal: widget.week!.goal,
-                    percent: widget.week!.percent,
-                    over: widget.week!.over,
-                    rows: [
-                      for (final f in foods.data?.foods ?? <WeekTopFood>[])
-                        _FoodRow(
-                          name: f.foodName,
-                          amount: f.amount,
-                          unit: Nutrients.byId(widget.id)!.unit,
-                          share: f.share,
-                          what: null,
-                          onTap: null,
-                        ),
-                    ],
-                  ),
-                )
-              : StreamBuilder<DaySummary>(
-                  stream: _daySummary,
-                  builder: (context, summary) =>
-                      StreamBuilder<TopFoods<TopFood>>(
-                        stream: _dayFoods,
-                        builder: (context, foods) {
-                          final line = summary.data?.nutrients
-                              .where((n) => n.id == widget.id)
-                              .firstOrNull;
-                          return _body(
-                            context,
-                            failed: summary.hasError || foods.hasError,
-                            // Both reads, and the header's line is of this day.
-                            loaded:
-                                line != null &&
-                                summary.data!.localDate == widget.day &&
-                                foods.hasData,
-                            total: line?.total,
-                            goal: line?.goal,
-                            percent: line?.percent,
-                            over: line?.over ?? false,
-                            rows: [
-                              for (final f in foods.data?.foods ?? <TopFood>[])
-                                _FoodRow(
-                                  name: f.foodName,
-                                  amount: f.amount,
-                                  unit: Nutrients.byId(widget.id)!.unit,
-                                  share: f.share,
-                                  what: S.summaryFoodWhat(
-                                    f.quantity,
-                                    f.unitLabel,
-                                    f.slotName,
-                                  ),
-                                  onTap: () => _openMeal(f.mealId),
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-                ),
+        child: Column(
+          children: [
+            Expanded(child: ContentWidth(child: _content())),
+            if (notice != null)
+              ConfirmBar(
+                message: notice!.message(),
+                onUndo: notice!.undo == null ? null : undoNotice,
+              ),
+          ],
         ),
       ),
     );
+  }
+
+  Widget _content() {
+    final week = widget.week != null;
+    return week
+        ? StreamBuilder<TopFoods<WeekTopFood>>(
+            stream: _weekFoods,
+            builder: (context, foods) => _body(
+              context,
+              failed: foods.hasError,
+              loaded: foods.hasData,
+              total: widget.week!.average,
+              goal: widget.week!.goal,
+              percent: widget.week!.percent,
+              over: widget.week!.over,
+              rows: [
+                for (final f in foods.data?.foods ?? <WeekTopFood>[])
+                  _FoodRow(
+                    name: f.foodName,
+                    amount: f.amount,
+                    unit: Nutrients.byId(widget.id)!.unit,
+                    share: f.share,
+                    what: null,
+                    onTap: null,
+                  ),
+              ],
+            ),
+          )
+        : StreamBuilder<DaySummary>(
+            stream: _daySummary,
+            builder: (context, summary) => StreamBuilder<TopFoods<TopFood>>(
+              stream: _dayFoods,
+              builder: (context, foods) {
+                final line = summary.data?.nutrients
+                    .where((n) => n.id == widget.id)
+                    .firstOrNull;
+                return _body(
+                  context,
+                  failed: summary.hasError || foods.hasError,
+                  // Both reads, and the header's line is of this day.
+                  loaded:
+                      line != null &&
+                      summary.data!.localDate == widget.day &&
+                      foods.hasData,
+                  total: line?.total,
+                  goal: line?.goal,
+                  percent: line?.percent,
+                  over: line?.over ?? false,
+                  rows: [
+                    for (final f in foods.data?.foods ?? <TopFood>[])
+                      _FoodRow(
+                        name: f.foodName,
+                        amount: f.amount,
+                        unit: Nutrients.byId(widget.id)!.unit,
+                        share: f.share,
+                        what: S.summaryFoodWhat(
+                          f.quantity,
+                          f.unitLabel,
+                          f.slotName,
+                        ),
+                        onTap: () => _openFood(mealId: f.mealId),
+                      ),
+                  ],
+                );
+              },
+            ),
+          );
   }
 
   Widget _body(
@@ -194,7 +242,7 @@ class _NutrientDetailScreenState extends State<NutrientDetailScreen> {
     final theme = Theme.of(context);
     final week = widget.week != null;
     final unit = Nutrients.byId(widget.id)!.unit;
-    final goalText = goal == null ? null : S.nutrientAmount(goal, unit);
+    final goalText = goal == null ? null : S.goalAmount(goal, unit);
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       children: [
@@ -226,7 +274,7 @@ class _NutrientDetailScreenState extends State<NutrientDetailScreen> {
               child: Text(
                 week
                     ? S.summaryTopFoodsWeek
-                    : S.summaryTopFoodsDay(widget.day, widget.today),
+                    : S.summaryTopFoodsDay(widget.day, _today),
                 style: theme.textTheme.titleMedium,
               ),
             ),
@@ -286,26 +334,46 @@ class _FoodRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 56),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(name),
-                      if (what != null)
-                        Text(what!, style: theme.textTheme.bodySmall),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(shown),
-                    Text('$share%', style: theme.textTheme.bodySmall),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(name),
+                          if (what != null)
+                            Text(what!, style: theme.textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(shown),
+                        Text(
+                          S.summaryShare(share),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
                   ],
+                ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  height: 8,
+                  child: CustomPaint(
+                    painter: NutrientBarPainter(
+                      fraction: share / 100,
+                      hatched: false,
+                      fill: theme.colorScheme.primary,
+                      track: theme.colorScheme.surfaceContainerHighest,
+                    ),
+                  ),
                 ),
               ],
             ),
