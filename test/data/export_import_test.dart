@@ -5,8 +5,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:daybook/clock.dart';
 import 'package:daybook/data/database.dart';
 import 'package:daybook/data/export_import.dart';
+import 'package:daybook/data/settings_data.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -140,6 +142,10 @@ final _fixture = <(String, List<Object?>)>[
     ],
   ),
   (
+    'INSERT INTO workouts VALUES (?,?,?,?,?,?,?,?,?)',
+    [2, '2026-11-07', 1785900000000, 1785903600000, 0, null, null, 300.5, null],
+  ),
+  (
     'INSERT INTO workout_sets VALUES (?,?,?,?,?,?,?,?)',
     [1, 1, 0, 'local:1', 'Bench', 60.25, 8, 1786000000500],
   ),
@@ -167,6 +173,26 @@ final _fixture = <(String, List<Object?>)>[
       1786000009999,
     ],
   ),
+  (
+    'INSERT INTO cardio_sessions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [
+      2,
+      '2026-11-07',
+      1785900000000,
+      0,
+      null,
+      'Walk',
+      null,
+      600,
+      null,
+      null,
+      null,
+      null,
+      'health_connect',
+      'hc-1',
+      null,
+    ],
+  ),
   ('INSERT INTO profile VALUES (?,?,?,?)', [1, 'male', '1980-01-31', 180.5]),
   (
     'INSERT INTO goals VALUES (?,?,?,?,?,?,?,?,?,?,?)',
@@ -184,8 +210,14 @@ final _fixture = <(String, List<Object?>)>[
       null,
     ],
   ),
+  (
+    'INSERT INTO goals VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+    [2, '2026-06-01', 'fixed', 1800, 1.2, 0.0, 50, 'percent', 30, 40, 30],
+  ),
   ('INSERT INTO goal_nutrients VALUES (?,?,?)', [1, 1079, 30.0]),
+  ('INSERT INTO goal_nutrients VALUES (?,?,?)', [2, 1087, 1000.5]),
   ('INSERT INTO settings VALUES (?,?)', ['note', 'a,b "c"\r\nd']),
+  ('INSERT INTO settings VALUES (?,?)', ['rest_alert', 'on']),
 ];
 
 AppDatabase _newDb() => AppDatabase(NativeDatabase.memory());
@@ -292,8 +324,10 @@ void main() {
   group('round trip', () {
     test('every table comes back identical', () async {
       await _fill(db);
-      final before = await _snapshot(db);
       final bytes = await exportArchive(db, now: _now, appVersion: '1.2.3');
+      // Everything but the device setting rest_alert, which import leaves out.
+      await db.customStatement("DELETE FROM settings WHERE key = 'rest_alert'");
+      final before = await _snapshot(db);
 
       final fresh = _newDb();
       addTearDown(fresh.close);
@@ -356,6 +390,7 @@ void main() {
     await other.customStatement("INSERT INTO settings VALUES ('extra','yes')");
     await importArchive(other, bytes);
 
+    await db.customStatement("DELETE FROM settings WHERE key = 'rest_alert'");
     expect(await _snapshot(other), await _snapshot(db));
     expect(
       await other.customSelect('SELECT * FROM foods WHERE id = 77').get(),
@@ -722,6 +757,387 @@ void main() {
       final a = await exportArchive(db, now: _now, appVersion: '1.2.3');
       final b = await exportArchive(db, now: _now, appVersion: '1.2.3');
       expect(a, b);
+    });
+  });
+
+  Map<String, Object?> mealRow(Object? slot) => {
+    'local_date': '2026-01-01',
+    'slot_id': slot,
+    'logged_at_ms': 1,
+    'tz_offset_minutes': 0,
+  };
+  Map<String, Object?> workoutRow(int id, int started, int? ended) => {
+    'id': id,
+    'local_date': '2026-01-01',
+    'started_at_ms': started,
+    'ended_at_ms': ended,
+    'tz_offset_minutes': 0,
+  };
+  Map<String, Object?> setRow(int workout, int? done) => {
+    'workout_id': workout,
+    'position': 0,
+    'exercise_ref': 'x',
+    'exercise_name': 'x',
+    'completed_at_ms': done,
+  };
+  Map<String, Object?> goalRow({Object? calories = 2000, Object? protein}) => {
+    'id': 1,
+    'effective_from': '2026-01-01',
+    'calorie_mode': 'fixed',
+    'calories': calories,
+    'activity_factor': 1.2,
+    'target_kg_per_week': 0,
+    'macro_mode': 'grams',
+    'protein_target': protein,
+  };
+  Map<String, Object?> slotRow(int id) => {
+    'id': id,
+    'name': 'Slot $id',
+    'position': id,
+  };
+
+  test('export file name is daybook-YYYY-MM-DD.zip from the local date', () {
+    // 03:00 UTC on Nov 2 is 9:00 pm on Nov 1 at UTC-6.
+    final at = Now(
+      utcMs: DateTime.utc(2026, 11, 2, 3).millisecondsSinceEpoch,
+      offsetMinutes: -360,
+    );
+    expect(exportFileName(at), 'daybook-2026-11-01.zip');
+    final jan = Now(
+      utcMs: DateTime.utc(2026, 1, 5, 12).millisecondsSinceEpoch,
+      offsetMinutes: 0,
+    );
+    expect(exportFileName(jan), 'daybook-2026-01-05.zip');
+  });
+
+  group('checkExport', () {
+    test('returns the date and the counts, and writes nothing', () async {
+      await _fill(db);
+      final bytes = await exportArchive(db, now: _now, appVersion: '1');
+      final other = _newDb();
+      addTearDown(other.close);
+      await other.customStatement(
+        "INSERT INTO foods VALUES (77,'custom','Only here',NULL,NULL,100,'g',NULL,0,1,1)",
+      );
+      final before = await _snapshot(other);
+      final check = checkExport(other, bytes);
+      expect(check.exportedAt, _now);
+      // The fixture has 2 meals, 2 weigh-ins (1 deleted), 2 workouts and 2
+      // cardio sessions (1 deleted: session 1).
+      expect(check.counts.meals, 2);
+      expect(check.counts.weighIns, 1);
+      expect(check.counts.workouts, 2);
+      expect(check.counts.cardioSessions, 1);
+      expect(await _snapshot(other), before);
+    });
+
+    test('current counts match the file counts for the same data', () async {
+      await _fill(db);
+      final now = await currentDataCounts(db);
+      final file = checkExport(
+        db,
+        await exportArchive(db, now: _now, appVersion: '1'),
+      ).counts;
+      expect(
+        (now.meals, now.weighIns, now.workouts, now.cardioSessions),
+        (file.meals, file.weighIns, file.workouts, file.cardioSessions),
+      );
+      await db.customStatement('DELETE FROM meals');
+      expect((await currentDataCounts(db)).meals, 0);
+    });
+
+    final reasons = <String, (List<int> Function(), ImportProblem)>{
+      'not a zip': (() => utf8.encode('not a zip'), ImportProblem.notExport),
+      'no daybook.json': (
+        () => _zip({'a.json': '{}'}),
+        ImportProblem.notExport,
+      ),
+      'damaged JSON': (
+        () => _zip({'daybook.json': '{"format": '}),
+        ImportProblem.damaged,
+      ),
+      'wrong format': (
+        () => _docZip(_doc(format: 'x')),
+        ImportProblem.notExport,
+      ),
+      'format version 2': (
+        () => _docZip(_doc(formatVersion: 2)),
+        ImportProblem.unsupportedFormat,
+      ),
+      'newer schema': (
+        () => _docZip(_doc(schemaVersion: 2)),
+        ImportProblem.newerVersion,
+      ),
+      'a table missing': (
+        () => _docZip(
+          _doc(
+            tables: {for (final n in _tableNames.skip(1)) n: <Object?>[]},
+            fillMissing: false,
+          ),
+        ),
+        ImportProblem.incomplete,
+      ),
+      'unknown table': (
+        () => _docZip(_doc(tables: {'secrets': []})),
+        ImportProblem.unknownData,
+      ),
+      'a string where a number goes': (
+        () => _docZip(
+          _doc(
+            tables: {
+              'weight_entries': [_weight(weightKg: 'x')],
+            },
+          ),
+        ),
+        ImportProblem.damaged,
+      ),
+    };
+    for (final c in reasons.entries) {
+      test(
+        'refuses ${c.key} with its reason, in check and in import',
+        () async {
+          await _fill(db);
+          final before = await _snapshot(db);
+          final bytes = c.value.$1();
+          final reason = isA<ImportException>().having(
+            (e) => e.reason,
+            'reason',
+            c.value.$2,
+          );
+          expect(() => checkExport(db, bytes), throwsA(reason));
+          await expectLater(importArchive(db, bytes), throwsA(reason));
+          expect(await _snapshot(db), before);
+        },
+      );
+    }
+
+    test('refusal messages never hold file contents', () {
+      final bytes = _docZip(
+        _doc(
+          tables: {
+            'goals': [goalRow(calories: 0)..['macro_mode'] = 'SECRET-MODE'],
+          },
+        ),
+      );
+      expect(
+        () => checkExport(db, bytes),
+        throwsA(
+          isA<ImportException>().having(
+            (e) => e.message,
+            'message',
+            isNot(contains('SECRET')),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('import refuses rows that would break the app', () {
+    final bad =
+        <String, (Map<String, List<Map<String, Object?>>>, ImportProblem)>{
+          'calorie goal of zero': (
+            {
+              'goals': [goalRow(calories: 0)],
+            },
+            ImportProblem.badValues,
+          ),
+          'negative calorie goal': (
+            {
+              'goals': [goalRow(calories: -1500)],
+            },
+            ImportProblem.badValues,
+          ),
+          'negative protein': (
+            {
+              'goals': [goalRow(protein: -1)],
+            },
+            ImportProblem.badValues,
+          ),
+          'weigh-in of 10 kg': (
+            {
+              'weight_entries': [_weight(weightKg: 10)],
+            },
+            ImportProblem.badValues,
+          ),
+          'weigh-in of 500 kg': (
+            {
+              'weight_entries': [_weight(weightKg: 500)],
+            },
+            ImportProblem.badValues,
+          ),
+          'meal in a slot that is not in the file': (
+            {
+              'meals': [mealRow(9)],
+            },
+            ImportProblem.brokenLinks,
+          ),
+          'set in a workout that is not in the file': (
+            {
+              'workout_sets': [setRow(9, null)],
+            },
+            ImportProblem.brokenLinks,
+          ),
+        };
+    for (final c in bad.entries) {
+      test(c.key, () async {
+        await _fill(db);
+        final before = await _snapshot(db);
+        final bytes = _docZip(_doc(tables: c.value.$1));
+        expect(
+          () => checkExport(db, bytes),
+          throwsA(
+            isA<ImportException>().having(
+              (e) => e.reason,
+              'reason',
+              c.value.$2,
+            ),
+          ),
+        );
+        await expectLater(
+          importArchive(db, bytes),
+          throwsA(
+            isA<ImportException>().having(
+              (e) => e.reason,
+              'reason',
+              c.value.$2,
+            ),
+          ),
+        );
+        expect(await _snapshot(db), before);
+      });
+    }
+
+    test('infinity in a number is refused', () async {
+      await _fill(db);
+      final before = await _snapshot(db);
+      final json = jsonEncode(
+        _doc(
+          tables: {
+            'goals': [goalRow(protein: 12345.5)],
+          },
+        ),
+      ).replaceAll('12345.5', '1e999');
+      await expectLater(
+        importArchive(db, _zip({'daybook.json': json})),
+        throwsA(isA<ImportException>()),
+      );
+      expect(await _snapshot(db), before);
+    });
+
+    test(
+      'rows that are in range, and a deleted weigh-in out of range, import',
+      () async {
+        final slot = slotRow(1);
+        await importArchive(
+          db,
+          _docZip(
+            _doc(
+              tables: {
+                'meal_slots': [slot],
+                'meals': [mealRow(1)],
+                'workouts': [workoutRow(1, 5, 9)],
+                'workout_sets': [setRow(1, 6)],
+                'goals': [goalRow(protein: 0)],
+                'weight_entries': [
+                  _weight(weightKg: 22.7),
+                  _weight(weightKg: 453.6)..['measured_at_ms'] = 6,
+                  _weight(weightKg: 3)
+                    ..['measured_at_ms'] = 7
+                    ..['deleted_at_ms'] = 8,
+                ],
+              },
+            ),
+          ),
+        );
+        expect((await currentDataCounts(db)).weighIns, 2);
+      },
+    );
+
+    test('a failure part way leaves every table as it was', () async {
+      await _fill(db);
+      final before = await _snapshot(db);
+      final bytes = _docZip(
+        _doc(
+          tables: {
+            'foods': [_food(1), _food(2)],
+            'weight_entries': [_weight()],
+            // Passes every check, fails on the second insert.
+            'settings': [
+              {'key': 'a', 'value': '1'},
+              {'key': 'a', 'value': '2'},
+            ],
+          },
+        ),
+      );
+      await expectLater(
+        importArchive(db, bytes),
+        throwsA(
+          isA<ImportException>().having(
+            (e) => e.reason,
+            'reason',
+            ImportProblem.failed,
+          ),
+        ),
+      );
+      expect(await _snapshot(db), before);
+    });
+  });
+
+  group('device settings and workouts', () {
+    test(
+      'rest_alert is off after an import, other settings are kept',
+      () async {
+        await _fill(db);
+        final bytes = await exportArchive(db, now: _now, appVersion: '1');
+        final other = _newDb();
+        addTearDown(other.close);
+        await other.setRestAlert(true);
+        await importArchive(other, bytes);
+        expect(await other.getRestAlert(), isFalse);
+        final keys = {
+          for (final r in await other.select(other.settings).get())
+            r.key: r.value,
+        };
+        expect(keys, {'units': 'imperial', 'note': 'a,b "c"\r\nd'});
+      },
+    );
+
+    test('only the latest running workout stays running', () async {
+      await importArchive(
+        db,
+        _docZip(
+          _doc(
+            tables: {
+              'workouts': [
+                workoutRow(1, 100, null),
+                workoutRow(2, 300, null),
+                workoutRow(3, 200, null),
+                workoutRow(4, 50, 60),
+              ],
+              'workout_sets': [setRow(1, 150), setRow(1, 120), setRow(3, null)],
+            },
+          ),
+        ),
+      );
+      final rows = {
+        for (final r in await db.select(db.workouts).get()) r.id: r.endedAtMs,
+      };
+      // 1 ends at its last logged set, 3 had none so ends at its start.
+      expect(rows, {1: 150, 2: null, 3: 200, 4: 60});
+    });
+
+    test('one running workout from long ago is kept as it is', () async {
+      await importArchive(
+        db,
+        _docZip(
+          _doc(
+            tables: {
+              'workouts': [workoutRow(1, 100, null)],
+            },
+          ),
+        ),
+      );
+      expect((await db.select(db.workouts).getSingle()).endedAtMs, isNull);
     });
   });
 }
