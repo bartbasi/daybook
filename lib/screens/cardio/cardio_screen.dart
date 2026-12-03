@@ -196,8 +196,9 @@ class _CardioScreenState extends State<CardioScreen>
   var _seq = 0;
 
   /// A new session keeps Duration at the top of the list while Duration has the
-  /// cursor, so Distance is in view below it. It ends when the user scrolls the
-  /// list (or the cursor goes to another field).
+  /// cursor, so Distance is in view below it. It ends for good when the user
+  /// scrolls the list or the cursor leaves Duration (the pick from Other...
+  /// starts it again on purpose).
   var _pinDuration = false;
 
   var _saving = false;
@@ -298,6 +299,15 @@ class _CardioScreenState extends State<CardioScreen>
         }
       }
     });
+    // A new session with an activity picked: Duration is next, so it takes the
+    // cursor. With none picked (first use) the cursor stays out of the way, so
+    // the keyboard does not cover Other... and the prompt.
+    final primary = FocusManager.instance.primaryFocus;
+    if (!_editing &&
+        _activity != null &&
+        (primary == null || primary is FocusScopeNode)) {
+      _durationFocus.requestFocus();
+    }
     _keepDurationAtTop();
     _refresh();
   }
@@ -496,26 +506,42 @@ class _CardioScreenState extends State<CardioScreen>
   }
 
   void _durationFocusChanged() {
-    if (!_durationFocus.hasFocus) return;
+    if (!_durationFocus.hasFocus) {
+      _pinDuration = false;
+      return;
+    }
     _selectShortDuration();
     _keepDurationAtTop();
   }
 
   /// On a small phone the rows above Duration are tall and the keyboard takes
   /// the rest, so Distance would sit under the bar. While the keyboard is up
-  /// and Duration has the cursor on a new session, and until the user scrolls,
-  /// Duration is kept at the top of the list (no animation, so the list does
-  /// not ignore a touch). Run when the keyboard's height changes and when the
-  /// list of activities or the matched line has appeared. With no keyboard the
-  /// list is left alone, so the chips and the matched line stay in view.
+  /// and Duration has the cursor on a new session, and until the user scrolls
+  /// or the cursor leaves Duration, the Duration row (the field with its label)
+  /// is kept at the top of the list (no animation, so the list does not ignore
+  /// a touch). Run when the keyboard's height changes and when the list of
+  /// activities or the matched line has appeared. With no keyboard the list is
+  /// left alone, so the chips and the matched line stay in view. With no
+  /// activity picked it is left alone too, so Other... and the prompt stay in
+  /// view; the pick runs it again.
   void _keepDurationAtTop() {
-    if (!_pinDuration || !_durationFocus.hasFocus) return;
+    if (!_pinDuration || !_durationFocus.hasFocus || _activity == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final field = _durationFocus.context;
-      if (!mounted || !_pinDuration || field == null) return;
+      if (!mounted || !_pinDuration || field == null || _activity == null) {
+        return;
+      }
       if (!_durationFocus.hasFocus) return;
       if (View.of(context).viewInsets.bottom <= 0) return;
-      Scrollable.ensureVisible(field, alignment: 0);
+      BuildContext? row;
+      field.visitAncestorElements((e) {
+        if (e.widget.key == const ValueKey('field-${S.cardioDuration}')) {
+          row = e;
+          return false;
+        }
+        return true;
+      });
+      Scrollable.ensureVisible(row ?? field, alignment: 0);
     });
   }
 
@@ -568,7 +594,10 @@ class _CardioScreenState extends State<CardioScreen>
       if (a != null && mounted) {
         _pick(a, asEntry: table.groupOf(a.code) != null);
         // The search took the cursor: on a new session, Duration is next.
-        if (!_editing && _duration.text.isEmpty) _durationFocus.requestFocus();
+        if (!_editing && _duration.text.isEmpty) {
+          _pinDuration = true;
+          _durationFocus.requestFocus();
+        }
       }
     } finally {
       _asking = false;
@@ -842,6 +871,19 @@ class _CardioScreenState extends State<CardioScreen>
       // The preview is on its way: nothing new is said.
       headline = _previewFailed ? S.cardioPreviewFailed : '';
     }
+    // The bar never scrolls, so it always names the picked activity: with the
+    // keyboard up the list above may have it out of view.
+    final barName = !_editing && _activity == null ? '' : _activityName();
+    final spoken = yours
+        ? S.cardioBarSpoken(_kcalText(own), true)
+        : estimate == null
+        ? headline
+        : S.cardioBarSpoken(_kcalText(estimate), false);
+    final barLabel = barName.isEmpty
+        ? spoken
+        : spoken.isEmpty
+        ? barName
+        : '$barName, $spoken';
     final chips = <Widget>[];
     if (table != null) {
       final listed = [for (final r in _recents) r.entry];
@@ -907,12 +949,10 @@ class _CardioScreenState extends State<CardioScreen>
       bool decimal = false,
       int maxLength = 6,
       bool last = false,
-      bool focus = false,
     }) {
       final input = TextField(
           controller: c,
           focusNode: c == _duration ? _durationFocus : null,
-          autofocus: focus,
           enabled: !_saving,
           keyboardType: TextInputType.numberWithOptions(decimal: decimal),
           textInputAction: last ? TextInputAction.done : TextInputAction.next,
@@ -1006,7 +1046,6 @@ class _CardioScreenState extends State<CardioScreen>
           S.cardioMinUnit,
           error: _durationProblem,
           maxLength: 5,
-          focus: !_editing,
         ),
         field(
           _distance,
@@ -1061,15 +1100,26 @@ class _CardioScreenState extends State<CardioScreen>
                     Semantics(
                       container: true,
                       liveRegion: true,
-                      label: yours
-                          ? S.cardioBarSpoken(_kcalText(own), true)
-                          : estimate == null
-                          ? headline
-                          : S.cardioBarSpoken(_kcalText(estimate), false),
+                      label: barLabel,
                       excludeSemantics: true,
-                      child: Text(
-                        headline,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (barName.isNotEmpty)
+                            Text(
+                              barName,
+                              key: const ValueKey('cardio-bar-name'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          Text(
+                            headline,
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ],
                       ),
                     ),
                     if (sub != null) Text(sub),

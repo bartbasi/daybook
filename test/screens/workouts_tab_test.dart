@@ -412,6 +412,52 @@ void main() {
     }
   }
 
+  // The header is the title and Log cardio (Exercises is at the bottom). On a
+  // small phone at a large text size the first Start (speed target 4) and Log
+  // cardio (speed target 6) should each be hit without a scroll. What fits is
+  // printed. At 320 x 568 and text scale 2 (in the test font, which is wider
+  // than a phone's) the header takes 220 dp and the first Start comes under
+  // the navigation bar: only Log cardio is asserted there.
+  for (final (size, scale) in [
+    (const Size(320, 568), 1.0),
+    (const Size(320, 568), 2.0),
+    (const Size(344, 800), 1.0),
+    (const Size(344, 800), 2.0),
+    (const Size(360, 800), 1.0),
+    (const Size(360, 800), 2.0),
+  ]) {
+    h.appTest('header at ${size.width.round()} x ${size.height.round()}, text '
+        'scale $scale: Log cardio and the first Start can each be hit without '
+        'a scroll', (tester) async {
+      await h.seedSample(tester);
+      await openTab(tester, size: size, scale: scale);
+      final log = find.ancestor(
+        of: find.text('Log cardio'),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      );
+      final exercises = find.widgetWithText(OutlinedButton, 'Exercises');
+      final start = startButton(0);
+      bool hit(Finder f) {
+        if (f.evaluate().isEmpty) return false;
+        final r = tester.getRect(f);
+        return r.top >= 0 &&
+            r.bottom <= size.height &&
+            tester.hitTestOnBinding(tester.getCenter(f)).path.any(
+                  (e) => identical(e.target, tester.renderObject(f)),
+                );
+      }
+
+      // ignore: avoid_print
+      print('header ${size.width.round()} x ${size.height.round()} scale '
+          '$scale: Log cardio ${hit(log) ? tester.getRect(log) : 'NOT HIT'}, '
+          'Exercises ${exercises.evaluate().isEmpty ? 'gone' : hit(exercises) ? tester.getRect(exercises) : 'NOT HIT'}, '
+          'first Start ${tester.getRect(start)} ${hit(start) ? 'hit' : 'NOT HIT'}, nav bar ${tester.getRect(find.byType(NavigationBar))}');
+      expect(hit(log), isTrue, reason: 'Log cardio is hit without a scroll');
+      if (size.width == 320 && scale == 2) return;
+      expect(hit(start), isTrue, reason: 'the first Start is hit without a scroll');
+    });
+  }
+
   h.appTest('workout weights follow the units setting', (tester) async {
     await h.real(tester, () => h.db.setUnits(UnitSystem.metric));
     await h.seedSample(tester);

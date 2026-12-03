@@ -281,43 +281,65 @@ void main() {
     });
   }
 
-  group('target 6, first use', () {
-    h.appTest('with no recent activity: the taps are counted and reported, '
-        'and today it is 5', (tester) async {
-      await seed(tester, recent: false);
-      await h.openApp(tester);
-      final taps = TapCounter(tester);
+  // First use: no recent activity, so Other... is the way in. With the keyboard
+  // up (Duration has the cursor from the start) the chip and the prompt must
+  // still be in view, so no scroll is hidden in the count.
+  for (final (size, keyboard) in [
+    (const Size(400, 800), 0.0),
+    (const Size(375, 667), 216.0),
+    (const Size(320, 568), 260.0),
+  ]) {
+    final at =
+        '${size.width.toInt()} x ${size.height.toInt()}, keyboard ${keyboard.toInt()}';
+    group('target 6, first use at $at', () {
+      h.appTest('with no recent activity: the taps are counted and reported, '
+          'and today it is 5, with Other... hit without a scroll', (
+        tester,
+      ) async {
+        await seed(tester, recent: false);
+        await h.openApp(tester, size: size);
+        final taps = TapCounter(tester);
 
-      await taps.tap(homeCardio()); // 1
-      await waitForScreen(tester);
-      expect(find.text(S.cardioPickPrompt), findsOneWidget);
-      await taps.tap(find.widgetWithText(ActionChip, S.cardioOther)); // 2
-      await settle(tester);
-      await tester.enterText(
-        find.widgetWithText(TextField, S.cardioSearchHint),
-        'running 10 min/mile',
-      );
-      await settle(tester);
-      await taps.tap(find.byKey(const ValueKey('activity-12050'))); // 3
-      await settle(tester);
-      // The search closed and Duration has the cursor again.
-      await taps.type(duration(), '30');
-      await taps.keyboardAction(TextInputAction.next); // 4
-      await tester.pump();
-      await taps.type(distance(), '3.1');
-      await taps.tap(saveButton()); // 5
-      await settle(tester);
-      await tester.pump(const Duration(milliseconds: 500));
+        await tapInView(tester, taps, homeCardio()); // 1
+        await waitForScreen(tester);
+        await keyboardUp(tester, keyboard);
+        expect(find.text(S.cardioPickPrompt), findsOneWidget);
+        final other = find.widgetWithText(ActionChip, S.cardioOther);
+        expect(hits(tester, other), isTrue,
+            reason: 'Other... cannot be hit without a scroll at $at');
+        await taps.tap(other); // 2
+        await settle(tester);
+        await tester.enterText(
+          find.widgetWithText(TextField, S.cardioSearchHint),
+          'running 10 min/mile',
+        );
+        await settle(tester);
+        await taps.tap(find.byKey(const ValueKey('activity-12050'))); // 3
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        // The search closed and Duration has the cursor again.
+        await taps.type(duration(), '30');
+        if (keyboard > 0) {
+          expect(hits(tester, distance()), isTrue,
+              reason: 'Distance is in view after the pick, at $at');
+        }
+        await taps.keyboardAction(TextInputAction.next); // 4
+        await tester.pump();
+        await taps.type(distance(), '3.1');
+        await taps.tap(saveButton()); // 5
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 500));
 
-      // ignore: avoid_print
-      print('speed target 6, first use: ${taps.count} counted taps');
-      expect(taps.count, 5, reason: 'first use is reported, not a target');
-      expect(find.byType(CardioScreen), findsNothing);
-      final rows = await sessions(tester);
-      expect(rows.single.activityCode, '12050');
-      expect(rows.single.durationSeconds, 1800);
+        // ignore: avoid_print
+        print('speed target 6, first use at $at: ${taps.count} counted taps');
+        expect(taps.count, 5, reason: 'first use is reported, not a target');
+        expect(find.byType(CardioScreen), findsNothing);
+        final rows = await sessions(tester);
+        expect(rows.single.activityCode, '12050');
+        expect(rows.single.durationSeconds, 1800);
+      });
     });
-  });
+  }
 
   // The device flow, run here as it runs on a device, under the fixed clock
   // and an in-memory database. On a fresh install there is no recent activity

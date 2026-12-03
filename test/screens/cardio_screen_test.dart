@@ -241,13 +241,14 @@ void main() {
     expect(find.bySemanticsLabel('Running, picked'), findsOneWidget);
     expect(find.bySemanticsLabel('Walking'), findsOneWidget);
     expect(find.bySemanticsLabel('Cycling'), findsOneWidget);
-    // The picked activity is in bold above the fields.
+    // The picked activity is in bold above the fields (and in the bar).
     expect(
       find.byWidgetPredicate(
         (w) =>
             w is Text &&
             w.data == 'Running' &&
-            w.style?.fontWeight == FontWeight.bold,
+            w.style?.fontWeight == FontWeight.bold &&
+            w.key == null,
       ),
       findsOneWidget,
     );
@@ -272,7 +273,8 @@ void main() {
     expect(find.byType(ChoiceChip), findsNothing);
     expect(find.widgetWithText(ActionChip, 'Other...'), findsOneWidget);
     expect(find.text(S.cardioPickPrompt), findsOneWidget);
-    expect(focused(tester, 'Duration'), isTrue);
+    // Nothing picked, so the cursor stays away until a pick.
+    expect(focused(tester, 'Duration'), isFalse);
     await type(tester, 'Duration', '30');
     // No activity: no number and Save stays off.
     expect(find.text(S.cardioNeedActivity), findsOneWidget);
@@ -362,13 +364,13 @@ void main() {
     await openCardio(tester);
     await type(tester, 'Duration', '30');
     await type(tester, 'Distance (optional)', '3.1');
-    expect(find.bySemanticsLabel('383 kilocalories, estimate'), findsOneWidget);
+    expect(find.bySemanticsLabel('Running, 383 kilocalories, estimate'), findsOneWidget);
 
     await type(tester, 'Calories (own number)', '360');
     expect(find.text('360 kcal your number'), findsOneWidget);
     expect(find.text('Estimate was 383.'), findsOneWidget);
     expect(
-      find.bySemanticsLabel('360 kilocalories, your number'),
+      find.bySemanticsLabel('Running, 360 kilocalories, your number'),
       findsOneWidget,
     );
 
@@ -494,10 +496,7 @@ void main() {
     await weigh(tester);
     await openApp(tester);
     await openCardio(tester);
-    expect(focused(tester, 'Duration'), isTrue);
-    // The keyboard was put away, so the cursor is nowhere.
-    FocusManager.instance.primaryFocus!.unfocus();
-    await tester.pump();
+    // First use: nothing is picked, so the cursor is nowhere.
     expect(focused(tester, 'Duration'), isFalse);
 
     Future<void> pickRowing() async {
@@ -1295,8 +1294,8 @@ void main() {
   });
 
   h.appTest('a preview that cannot be read says "Could not work out the '
-      'estimate." and Save stays on, and the number the user types is still '
-      'used', (tester) async {
+      'estimate." and Save stays on, and a number the user types is shown as '
+      'theirs and replaces the message', (tester) async {
     final reads = _HoldWeights();
     h.db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     await weigh(tester);
@@ -1897,9 +1896,9 @@ void main() {
     final listTop = tester.getRect(cardioListView()).top;
     expect(list.position.pixels, greaterThan(0), reason: 'scrolled');
     expect(
-      tester.getRect(field('Duration')).top - listTop,
+      tester.getRect(find.byKey(const ValueKey('field-Duration'))).top - listTop,
       lessThan(1),
-      reason: 'Duration is at the top of the list',
+      reason: 'the Duration row is at the top of the list',
     );
     expect(hits(tester, field('Distance (optional)')), isTrue);
 
@@ -1949,5 +1948,295 @@ void main() {
       hits(tester, find.widgetWithText(FilledButton, 'Start').first),
       isTrue,
     );
+  });
+
+  // Task 5.4, second review. The picked activity is always shown: the bar at
+  // the bottom names it, whatever the list above has scrolled out of view.
+  Finder barName() => find.byKey(const ValueKey('cardio-bar-name'));
+
+  /// The picked activity's name in the bar: bold, below the list and above the
+  /// keyboard.
+  void expectBarName(
+    WidgetTester tester,
+    String name,
+    double keyboard,
+    double viewHeight,
+  ) {
+    expect(barName(), findsOneWidget, reason: 'the bar names the activity');
+    final text = tester.widget<Text>(barName());
+    expect(text.data, name);
+    expect(text.style?.fontWeight, FontWeight.bold);
+    final r = tester.getRect(barName());
+    expect(
+      r.top,
+      greaterThanOrEqualTo(tester.getRect(cardioListView()).bottom - 0.5),
+      reason: 'the name is in the bar, not in the list: $r',
+    );
+    expect(r.bottom, lessThanOrEqualTo(viewHeight - keyboard + 0.5));
+  }
+
+  Future<void> openWithKeyboard(
+    WidgetTester tester,
+    Size size,
+    double keyboard,
+  ) async {
+    await openApp(tester, size: size);
+    await tester.tap(bar('Cardio'));
+    await settle(tester);
+    tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+    addTearDown(tester.view.resetViewInsets);
+    await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  for (final (size, keyboard) in [
+    (const Size(320, 568), 260.0),
+    (const Size(375, 667), 216.0),
+  ]) {
+    final where = '${size.width.toInt()} x ${size.height.toInt()}, keyboard '
+        '${keyboard.toInt()}';
+    h.appTest('at $where the bar names the picked activity after the list is '
+        'pinned, the name follows a chip, and the spoken label starts with '
+        'it', (tester) async {
+      await weigh(tester);
+      await seed(tester, input(), at('2026-11-10', 8, 0));
+      await seed(
+        tester,
+        input(code: walking, miles: null),
+        at('2026-11-11', 8, 0),
+      );
+      final handle = tester.ensureSemantics();
+      await openWithKeyboard(tester, size, keyboard);
+      expect(cardioList(tester).position.pixels, greaterThan(0));
+      // Walking was last, so it is picked; its name is not in the list view.
+      expectBarName(tester, 'Walking', keyboard, size.height);
+      expect(find.bySemanticsLabel(RegExp(r'^Walking, Estimate: needs a')),
+          findsOneWidget);
+
+      await tester.enterText(field('Duration'), '30');
+      await settle(tester);
+      expectBarName(tester, 'Walking', keyboard, size.height);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Walking, \d+ kilocalories, estimate$')),
+        findsOneWidget,
+      );
+
+      // The chips are above the view: the user drags the list down to them.
+      await tester.drag(cardioListView(), const Offset(0, 400));
+      await settle(tester);
+      final running = find.widgetWithText(ChoiceChip, 'Running');
+      await tester.ensureVisible(running);
+      await tester.pump();
+      await tester.tap(running);
+      await settle(tester);
+      expectBarName(tester, 'Running', keyboard, size.height);
+      expect(find.text('383 kcal estimate'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Running, \d+ kilocalories, estimate$')),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+  }
+
+  h.appTest('the bar says, word for word, what the number is, with the '
+      'activity first', (tester) async {
+    await weigh(tester);
+    await seed(tester, input());
+    final handle = tester.ensureSemantics();
+    await openApp(tester);
+    await openCardio(tester);
+    expect(barName(), findsOneWidget);
+    expect(tester.widget<Text>(barName()).data, 'Running');
+    expect(find.text('Estimate: needs a duration'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Running, Estimate: needs a duration'),
+      findsOneWidget,
+    );
+    await type(tester, 'Duration', '30');
+    expect(find.text('383 kcal estimate'), findsOneWidget);
+    expect(find.text('MET 9.3, 181.8 lb, 30 min'), findsOneWidget);
+    await type(tester, 'Calories (own number)', '360');
+    expect(tester.widget<Text>(barName()).data, 'Running');
+    expect(find.text('360 kcal your number'), findsOneWidget);
+    handle.dispose();
+  });
+
+  h.appTest('with nothing picked the bar says "Pick an activity first." and '
+      'names nothing', (tester) async {
+    await weigh(tester);
+    await openApp(tester);
+    final handle = tester.ensureSemantics();
+    await openCardio(tester);
+    expect(barName(), findsNothing);
+    expect(find.text(S.cardioNeedActivity), findsOneWidget);
+    expect(find.bySemanticsLabel(S.cardioNeedActivity), findsOneWidget);
+    handle.dispose();
+  });
+
+  h.appTest('a preview that failed: the bar still names the activity', (
+    tester,
+  ) async {
+    final reads = _HoldWeights();
+    h.db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+    await weigh(tester);
+    await seed(tester, input());
+    final handle = tester.ensureSemantics();
+    await openApp(tester);
+    await openCardio(tester);
+    reads.fail = true;
+    await type(tester, 'Duration', '30');
+    expect(tester.widget<Text>(barName()).data, 'Running');
+    expect(find.text(S.cardioPreviewFailed), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Running, ${S.cardioPreviewFailed}'),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
+
+  h.appTest('an edit: the bar names the activity, with the kept estimate', (
+    tester,
+  ) async {
+    await weigh(tester);
+    final s = await seed(tester, input());
+    final handle = tester.ensureSemantics();
+    await openApp(tester);
+    await openRow(tester, s.id);
+    expect(tester.widget<Text>(barName()).data, 'Running');
+    expect(find.text('383 kcal estimate'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Running, 383 kilocalories, estimate'),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
+
+  h.appTest('an Other activity with a long description is one line with an '
+      'ellipsis in the bar, and its full text is spoken', (tester) async {
+    await weigh(tester);
+    await openApp(tester, size: const Size(320, 568));
+    final handle = tester.ensureSemantics();
+    await openCardio(tester);
+    await tester.tap(find.widgetWithText(ActionChip, 'Other...'));
+    await settle(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, S.cardioSearchHint),
+      'rowing',
+    );
+    await settle(tester);
+    final pick = table
+        .search('rowing')
+        .where((a) => table.groupOf(a.code) == null)
+        .reduce((a, b) => a.description.length >= b.description.length ? a : b);
+    await tester.enterText(
+      find.widgetWithText(TextField, S.cardioSearchHint),
+      pick.description,
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(ValueKey('activity-${pick.code}')));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    final text = tester.widget<Text>(barName());
+    expect(text.data, pick.description);
+    expect(text.maxLines, 1);
+    expect(text.overflow, TextOverflow.ellipsis);
+    expect(
+      find.bySemanticsLabel(
+        RegExp('^${RegExp.escape(pick.description)}, Estimate'),
+      ),
+      findsOneWidget,
+    );
+    handle.dispose();
+  });
+
+  // The pin (Duration kept at the top while the keyboard is up).
+
+  /// The keyed row of a field, which carries the field's label and outline.
+  Finder fieldRow(String label) => find.byKey(ValueKey('field-$label'));
+
+  h.appTest('the pin puts the whole Duration row at the top of the list: its '
+      'label is not cut off', (tester) async {
+    await weigh(tester);
+    await seed(tester, input());
+    await openWithKeyboard(tester, const Size(320, 568), 260);
+    final list = tester.getRect(cardioListView());
+    final row = tester.getRect(fieldRow('Duration'));
+    expect(cardioList(tester).position.pixels, greaterThan(0));
+    expect(
+      row.top - list.top,
+      allOf(greaterThanOrEqualTo(-0.5), lessThanOrEqualTo(1)),
+      reason: 'the row is at the top of the list: $row in $list',
+    );
+    final label = tester.getRect(
+      find.descendant(of: fieldRow('Duration'), matching: find.text('Duration')).first,
+    );
+    expect(label.top, greaterThanOrEqualTo(list.top - 0.5), reason: '$label');
+    expect(label.bottom, lessThanOrEqualTo(list.bottom + 0.5));
+  });
+
+  h.appTest('leaving Duration ends the pin: tapping back into it does not '
+      'move the list', (tester) async {
+    await weigh(tester);
+    await seed(tester, input());
+    // A phone with room for Duration below the top of the list, so the jump
+    // below does not hide it (the field would then scroll itself into view).
+    await openWithKeyboard(tester, const Size(375, 667), 216);
+    await tester.enterText(field('Duration'), '30');
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(hits(tester, field('Distance (optional)')), isTrue);
+    await tester.tap(field('Distance (optional)'));
+    await settle(tester);
+    expect(focused(tester, 'Distance (optional)'), isTrue);
+    await tester.enterText(field('Distance (optional)'), '3.1');
+    await settle(tester);
+    // Move the list in code (a drag by the user would end the pin by itself),
+    // so Duration is still in view and a jump back would be seen.
+    final list = cardioList(tester);
+    final before = list.position.pixels - 30;
+    list.position.jumpTo(before);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(field('Duration'));
+    await tester.pump();
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(focused(tester, 'Duration'), isTrue);
+    expect(list.position.pixels, before);
+  });
+
+  h.appTest('with no recent activity and the keyboard up at 320 x 568, Other... '
+      'and the prompt stay in view', (tester) async {
+    await weigh(tester);
+    await openWithKeyboard(tester, const Size(320, 568), 260);
+    expect(find.text(S.cardioPickPrompt), findsOneWidget);
+    expect(hits(tester, find.widgetWithText(ActionChip, S.cardioOther)), isTrue);
+    expect(hits(tester, find.text(S.cardioPickPrompt)), isTrue);
+  });
+
+  h.appTest('the keyboard comes up while the screen is still loading: when it '
+      'has loaded, Distance can be hit without a scroll and the bar names '
+      'the activity', (tester) async {
+    final reads = _HoldWeights(table: 'cardio_sessions');
+    h.db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+    await weigh(tester);
+    await seed(tester, input());
+    await openApp(tester, size: const Size(320, 568));
+    final release = h.gate();
+    reads.queue.add(release);
+    await tester.tap(bar('Cardio'));
+    await settle(tester);
+    expect(find.widgetWithText(ActionChip, S.cardioOther), findsNothing);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    addTearDown(tester.view.resetViewInsets);
+    await settle(tester);
+    release.complete();
+    await waitFor(tester, find.widgetWithText(ActionChip, S.cardioOther));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(focused(tester, 'Duration'), isTrue);
+    expect(hits(tester, field('Distance (optional)')), isTrue);
+    expectBarName(tester, 'Running', 260, 568);
   });
 }

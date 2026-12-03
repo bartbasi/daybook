@@ -399,8 +399,9 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       children: [
         // Log cardio is in the top row, so it is in view whatever is below
-        // and pushes no row down. On a narrow phone the buttons wrap under the
-        // title.
+        // and pushes no row down. On a narrow phone it wraps under the title.
+        // The exercise list is at the bottom (and under More), out of the way
+        // of the first Start at a large text size.
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
           child: Wrap(
@@ -414,25 +415,10 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
                   style: theme.textTheme.headlineSmall,
                 ),
               ),
-              Wrap(
-                spacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                    ),
-                    onPressed: _openCardio,
-                    child: const Text(S.logCardio),
-                  ),
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                    ),
-                    onPressed: _openList,
-                    child: const Text(S.exercisesButton),
-                  ),
-                ],
+              TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: _openCardio,
+                child: const Text(S.logCardio),
               ),
             ],
           ),
@@ -508,6 +494,17 @@ class _WorkoutsTabState extends State<WorkoutsTab> {
           ),
         ],
         _Weekly(volume: volume, failed: _libraryFailed, onOpen: _openWeekly),
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: _openList,
+              child: const Text(S.exercisesButton),
+            ),
+          ),
+        ),
         const SizedBox(height: 16),
       ],
     );

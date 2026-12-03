@@ -106,18 +106,22 @@ void main() {
       r'showKeyboard|enterText)|testTextInput|\.jumpTo\(|\.animateTo\(',
     );
     // The one scroll in code a flow may have: this helper in flow_helpers.dart
-    // (see its comment). It is removed by name before the check, so it cannot
-    // be used to hide another.
+    // (see its comment). It is removed from that file only, by path, so a
+    // function of the same name in another flow cannot hide a scroll.
     final allowed = RegExp(
       r'^Future<void> scrollHomeForChecks\([^)]*\) async \{[\s\S]*?^\}',
       multiLine: true,
     );
+    bool isHelpers(File f) =>
+        f.path.split(RegExp(r'[\\/]')).join('/').endsWith(
+          'integration_test/flows/flow_helpers.dart',
+        );
     for (final file in flows) {
       // The whole file, comments removed and whitespace collapsed, so a call
       // split across lines is still found.
       final code = file
           .readAsStringSync()
-          .replaceAll(allowed, ' ')
+          .replaceAll(isHelpers(file) ? allowed : RegExp(r'(?!)'), ' ')
           .replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ')
           .replaceAll(RegExp(r'(^|\s)//[^\n]*'), ' ')
           .replaceAll(RegExp(r'\s+'), ' ');

@@ -10,12 +10,13 @@
 // TapCounter. Typing is not a tap.
 //
 // What it assumes when it starts: nothing about the database. On a fresh
-// install there is no recent activity (so it picks Running with Other...) and
-// maybe no weigh-in (the weight flow runs before it and deletes its own
-// weigh-in, so there is none, but this does not rely on that): the estimate
-// is checked only when the app itself finds a weigh-in for the day. If a
-// Running session was logged on the device before, Running is already picked
-// and Other... still works.
+// install there is no recent activity (so it picks Running with Other..., which
+// is in view without a scroll because nothing is picked) and maybe no weigh-in
+// (the weight flow runs before it and deletes its own weigh-in, so there is
+// none, but this does not rely on that): the estimate is checked only when the
+// app itself finds a weigh-in for the day. A device that already has a Running
+// session has Running picked, and with the keyboard up Other... is then above
+// the view: run the flow on a fresh install, as CI does.
 //
 // The steps: Home > Cardio > Other... > search "running 10 min/mile" > pick
 // the first row (Running, 6-6.3 mph) > Duration 30 > Distance 3.1 > Save >
@@ -126,8 +127,9 @@ Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
     await tapInView(tester, taps, _homeCardio());
     await _waitForScreen(tester);
     await setKeyboard(tester, up: true);
-    // Other... > search > pick.
-    await flowTap(tester, taps, find.widgetWithText(ActionChip, S.cardioOther));
+    // Other... > search > pick. Nothing is picked yet and nothing has the
+    // cursor, so Other... is in view without a scroll.
+    await tapInView(tester, taps, find.widgetWithText(ActionChip, S.cardioOther));
     final search = find.widgetWithText(TextField, S.cardioSearchHint);
     await waitForWidget(tester, search, 'the activity search');
     await flowTap(tester, taps, search);
@@ -191,14 +193,16 @@ Future<void> runCardioFlow(WidgetTester tester, {double keyboard = 0}) async {
     taps = TapCounter(tester);
     await tapInView(tester, taps, _homeCardio()); // 1
     await _waitForScreen(tester);
-    // Looked at before the keyboard is up: with it, the list is scrolled so
-    // that Duration is at the top and the chips are above the view.
+    // The bar at the bottom names the picked activity. On a device the
+    // keyboard is already up here (Duration has the cursor) and the list above
+    // has the chips out of view, so the bar is what is looked at. In the
+    // simulated run the keyboard goes up just after.
     expect(
       tester
-          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Running'))
-          .selected,
-      isTrue,
-      reason: 'the last activity is picked',
+          .widget<Text>(find.byKey(const ValueKey('cardio-bar-name')))
+          .data,
+      'Running',
+      reason: 'the last activity is picked and the bar says so',
     );
     await setKeyboard(tester, up: true);
     await _waitForCursor(tester, _duration());
