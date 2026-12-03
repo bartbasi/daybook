@@ -12,6 +12,7 @@ import '../goals/goals_screen.dart';
 import '../my_foods/my_foods_screen.dart';
 import '../saved_meals/saved_meals_screen.dart';
 import '../workouts/exercise_picker.dart' show openExerciseList;
+import 'about_screen.dart';
 import 'settings_screen.dart';
 
 /// Things set up once and changed rarely: the saved meals, the foods and
@@ -109,6 +110,15 @@ class _MoreScreenState extends State<MoreScreen> {
                 builder: (_) =>
                     SettingsScreen(onBeforeImport: widget.onBeforeImport),
               ),
+            ),
+          ),
+          ListTile(
+            minTileHeight: 56,
+            title: const Text(S.moreAbout),
+            subtitle: const Text(S.moreAboutSub),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const AboutScreen()),
             ),
           ),
         ],

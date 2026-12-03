@@ -8,6 +8,7 @@ import 'package:daybook/clock.dart';
 import 'package:daybook/data/database.dart';
 import 'package:daybook/data/exercise_library.dart';
 import 'package:daybook/data/workout_data.dart';
+import 'package:daybook/platform/link_opener.dart';
 import 'package:daybook/platform/rest_alert.dart';
 import 'package:daybook/util/units.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -268,6 +269,7 @@ class WorkoutHarness {
     Size size = const Size(400, 800),
     double textScale = 1,
     RestAlert? alert,
+    LinkOpener links = const PluginLinkOpener(),
     List<NavigatorObserver> observers = const [],
   }) async {
     tester.view.physicalSize = size;
@@ -285,6 +287,7 @@ class WorkoutHarness {
         clock: () => now,
         foodsPath: Future.value(''),
         restAlert: alert ?? const LocalRestAlert(),
+        linkOpener: links,
         navigatorObservers: observers,
       ),
     );

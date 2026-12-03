@@ -9,7 +9,9 @@ import 'package:daybook/data/exercise_library.dart';
 import 'package:daybook/data/settings_data.dart';
 import 'package:daybook/data/workout_data.dart';
 import 'package:daybook/util/units.dart';
+import 'package:daybook/platform/link_opener.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'workouts_harness.dart';
@@ -39,8 +41,9 @@ void main() {
     String name, {
     Size size = const Size(400, 800),
     double scale = 1,
+    LinkOpener links = const PluginLinkOpener(),
   }) async {
-    await h.openApp(tester, size: size, textScale: scale);
+    await h.openApp(tester, size: size, textScale: scale, links: links);
     await tester.tap(find.widgetWithText(NavigationDestination, 'More'));
     await settle(tester);
     for (var i = 0; i < 20 && find.text('Exercises').evaluate().isEmpty; i++) {
@@ -231,6 +234,56 @@ void main() {
     );
   });
 
+  h.appTest('the license and source lines are links: each opens its own '
+      'address in the browser, is 48 dp tall, and is spoken as a link',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    final links = _Links();
+    await openDetail(
+      tester,
+      'bench press isometric',
+      'Bench Press Isometric',
+      links: links,
+    );
+    const license = 'https://creativecommons.org/licenses/by-sa/4.0/deed.en';
+    const source = 'https://wger.de/en/exercise/2536/view/';
+    await scrollTo(tester, find.text('Source: $source'));
+    for (final line in ['License: $license', 'Source: $source']) {
+      final node = tester.getSemantics(find.text(line));
+      expect(node.flagsCollection.isLink, isTrue, reason: line);
+      expect(node.hint, contains('Opens the browser'), reason: line);
+      expect(
+        tester.getSize(find.ancestor(of: find.text(line), matching: find.byType(InkWell)).first).height,
+        greaterThanOrEqualTo(48),
+        reason: line,
+      );
+    }
+    await tester.tap(find.text('License: $license'));
+    await settle(tester);
+    await tester.tap(find.text('Source: $source'));
+    await settle(tester);
+    expect(links.opened, [Uri.parse(license), Uri.parse(source)]);
+    semantics.dispose();
+  });
+
+  h.appTest('a link the phone cannot open says so and shows the address',
+      (tester) async {
+    final links = _Links()..result = false;
+    await openDetail(tester, 'chin up', 'Chin Up', links: links);
+    const source = 'https://wger.de/en/exercise/152/view/';
+    await scrollTo(tester, find.text('Source: $source'));
+    await tester.ensureVisible(find.text('Source: $source'));
+    await tester.pump();
+    await tester.tap(find.text('Source: $source'));
+    await settle(tester);
+    expect(
+      find.text('No browser could be opened. You can copy this address '
+          'instead:'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(SelectableText, source), findsOneWidget);
+  });
+
   h.appTest('the credit URLs wrap at text scale 2 on a narrow screen and '
       'are not cut', (tester) async {
     await openDetail(
@@ -244,10 +297,12 @@ void main() {
       'License: https://creativecommons.org/publicdomain/zero/1.0/',
     );
     await scrollTo(tester, url);
-    final edit = tester.state<EditableTextState>(url).renderEditable;
+    final para = tester.renderObject<RenderParagraph>(
+      find.descendant(of: url, matching: find.byType(RichText)),
+    );
     // More than one line, and inside the 16 dp margins.
-    expect(edit.size.height, greaterThan(edit.preferredLineHeight * 1.5));
-    expect(edit.size.width, lessThanOrEqualTo(344 - 32));
+    expect(para.size.height, greaterThan(para.getFullHeightForCaret(const TextPosition(offset: 0)) * 1.5));
+    expect(para.size.width, lessThanOrEqualTo(344 - 32));
     final page = tester.getRect(find.byType(ListView).last);
     expect(tester.getRect(url).right, lessThanOrEqualTo(page.right));
   });
@@ -390,4 +445,16 @@ void main() {
     );
     handle.dispose();
   });
+}
+
+/// Records every address it is asked to open.
+class _Links extends LinkOpener {
+  final opened = <Uri>[];
+  bool result = true;
+
+  @override
+  Future<bool> open(Uri uri) async {
+    opened.add(uri);
+    return result;
+  }
 }

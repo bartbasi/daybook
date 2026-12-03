@@ -46,6 +46,7 @@ dependencies:
   timezone: 0.11.2
   health: 13.3.2
   file_picker: 13.3.3
+  url_launcher: 6.3.3
 
 dev_dependencies:
   flutter_test:
@@ -71,6 +72,9 @@ flutter:
     - assets/food/
     - assets/exercises/
     - assets/met/
+    - assets/licenses/
+    - LICENSE
+    - NOTICE
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

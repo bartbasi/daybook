@@ -16,6 +16,7 @@ import 'data/weight_data.dart';
 import 'platform/backup_files.dart';
 import 'platform/barcode.dart';
 import 'platform/health_sync.dart';
+import 'platform/link_opener.dart';
 import 'platform/rest_alert.dart';
 import 'platform/weight_widget.dart';
 import 'screens/food/food_entry_screen.dart' show FoodEntryScreenState;
@@ -41,6 +42,7 @@ class DaybookApp extends StatefulWidget {
     this.restAlert = const LocalRestAlert(),
     this.healthSync,
     this.backupFiles = const PluginBackupFiles(),
+    this.linkOpener = const PluginLinkOpener(),
     this.navigatorObservers = const [],
   });
 
@@ -71,6 +73,9 @@ class DaybookApp extends StatefulWidget {
   /// The save dialog and file picker for Export and Import. A test passes a
   /// fake.
   final BackupFiles backupFiles;
+
+  /// Opens links in the browser and mail app. A test passes a fake.
+  final LinkOpener linkOpener;
 
   /// Observers on the app's navigator. A test passes one to count routes.
   final List<NavigatorObserver> navigatorObservers;
@@ -142,6 +147,7 @@ class _DaybookAppState extends State<DaybookApp> {
       restTimer: _restTimer,
       health: _health,
       backup: widget.backupFiles,
+      links: widget.linkOpener,
       child: MaterialApp(
         title: S.title,
         theme: ThemeData(colorSchemeSeed: Colors.teal),

@@ -11,6 +11,7 @@ import '../../data/workout_data.dart';
 import '../../math/training.dart';
 import '../../strings.dart';
 import '../../util/units.dart';
+import '../links.dart';
 import 'exercise_picker.dart' show loadExerciseLibrary;
 import 'workout_widgets.dart';
 
@@ -236,16 +237,17 @@ class _ExerciseDetailScreenState extends State<ExerciseDetailScreen> {
                   S.detailCredit(credit, ex!.licenseLabel),
                   style: theme.textTheme.bodySmall,
                 ),
-                // Plain text to copy for now. Task 8.3 makes both tappable
-                // when url_launcher arrives.
+                // Links that open the browser, still showing the address.
                 if (ex.licenseUrl != null)
-                  SelectableText(
-                    S.detailLicenseUrl(ex.licenseUrl!),
+                  LinkLine(
+                    text: S.detailLicenseUrl(ex.licenseUrl!),
+                    uri: Uri.parse(ex.licenseUrl!),
                     style: theme.textTheme.bodySmall,
                   ),
                 if (ex.url != null)
-                  SelectableText(
-                    S.detailSourceUrl(ex.url!),
+                  LinkLine(
+                    text: S.detailSourceUrl(ex.url!),
+                    uri: Uri.parse(ex.url!),
                     style: theme.textTheme.bodySmall,
                   ),
               ],

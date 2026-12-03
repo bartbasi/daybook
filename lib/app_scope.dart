@@ -13,6 +13,7 @@ import 'data/off_client.dart';
 import 'parser/parse_worker.dart';
 import 'platform/backup_files.dart';
 import 'platform/barcode.dart';
+import 'platform/link_opener.dart';
 import 'screens/workouts/rest_timer_bar.dart';
 import 'parser/user_snapshot_data.dart';
 
@@ -126,6 +127,7 @@ class AppScope extends InheritedWidget {
     this.restTimer,
     this.health,
     this.backup = const PluginBackupFiles(),
+    this.links = const PluginLinkOpener(),
     required super.child,
   });
 
@@ -159,6 +161,9 @@ class AppScope extends InheritedWidget {
   /// passes a fake.
   final BackupFiles backup;
 
+  /// Opens a link in the phone's browser or mail app. A test passes a fake.
+  final LinkOpener links;
+
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
     assert(scope != null, 'No AppScope above this widget');
@@ -175,5 +180,6 @@ class AppScope extends InheritedWidget {
       off != old.off ||
       restTimer != old.restTimer ||
       health != old.health ||
-      backup != old.backup;
+      backup != old.backup ||
+      links != old.links;
 }

@@ -8,6 +8,7 @@ import 'package:daybook/clock.dart';
 import 'package:daybook/data/database.dart';
 import 'package:daybook/platform/backup_files.dart';
 import 'package:daybook/platform/health_sync.dart';
+import 'package:daybook/platform/link_opener.dart';
 import 'package:daybook/platform/rest_alert.dart';
 import 'package:daybook/screens/more/more_screen.dart';
 import 'package:daybook/screens/more/settings_screen.dart';
@@ -81,6 +82,18 @@ class FakeStore extends HealthSync {
   }
 }
 
+/// A link opener that records every address and answers what the test says.
+class FakeLinks extends LinkOpener {
+  final opened = <Uri>[];
+  bool result = true;
+
+  @override
+  Future<bool> open(Uri uri) async {
+    opened.add(uri);
+    return result;
+  }
+}
+
 /// A rest alert that records what it is asked.
 class SpyRestAlert extends RestAlert {
   final calls = <String>[];
@@ -134,6 +147,7 @@ class SettingsHarness {
   late AppDatabase db;
   late Now now;
   late FakeBackupFiles files;
+  late FakeLinks links;
   late FakeStore store;
   late SpyRestAlert alert;
 
@@ -147,6 +161,7 @@ class SettingsHarness {
       db = AppDatabase(NativeDatabase.memory());
       now = at('2026-11-12', 17, 29);
       files = FakeBackupFiles();
+      links = FakeLinks();
       store = FakeStore();
       alert = SpyRestAlert();
       healthChannel.clear();
@@ -208,6 +223,7 @@ class SettingsHarness {
         restAlert: alert,
         healthSync: fakeStore ? store : null,
         backupFiles: files,
+        linkOpener: links,
       ),
     );
     await settle(tester);

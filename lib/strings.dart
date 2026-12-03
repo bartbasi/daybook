@@ -1980,4 +1980,48 @@ class S {
   static const healthOffDone = 'Sync is off. Entries already read stay.';
   static String healthSwitchSpoken(String what, bool on) =>
       '$what, ${on ? 'on' : 'off'}';
+
+  // About and License (task 8.3). The credit texts and the author line are
+  // not here: they must match docs/data-sources.md and NOTICE exactly, so they
+  // live beside the tests that pin them (about_screen.dart).
+  static const moreAbout = 'About';
+  static const moreAboutSub = 'Version, license, credits, feedback';
+  static const aboutTitle = 'About';
+  static String aboutVersion(String version) => 'Version $version';
+  static const aboutFeedback = 'Send feedback';
+  static String aboutFeedbackSub(String email) =>
+      'Opens your email app, to $email';
+  static String aboutFeedbackSubject(String name, String version) =>
+      '$name $version feedback';
+  static const aboutOpensEmail = 'Opens your email app';
+  static const aboutSource = 'Source code';
+  static const aboutOpensBrowser = 'Opens the browser';
+  static const aboutLicense = 'License';
+  static const aboutLicenseSub = 'GNU GPL v3 with additional terms';
+  static const aboutOpensLicense = 'Opens the license page';
+  static const aboutNoData = '$appName collects no data.';
+  static const aboutNoDataMore =
+      '$appName sends nothing to us or anyone else. If your phone\'s own '
+      'backup is on, it includes $appName\'s data like any other app.';
+  static const aboutCredits = 'Data and credits';
+  static const aboutFood = 'Food data';
+  static const aboutBarcode = 'Barcode data';
+  static const aboutExercise = 'Exercise data';
+  static const aboutCalories = 'Calories burned';
+  static const aboutCoffee = 'Buy Me a Coffee';
+  static const aboutCoffeeSub =
+      'Appreciated but never expected. buymeacoffee.com/playinc';
+  static const linkFailedMail =
+      'No email app could be opened. You can write to this address instead:';
+  static const linkFailedWeb =
+      'No browser could be opened. You can copy this address instead:';
+  static const linkOk = 'OK';
+  static const licenseTitle = 'License';
+  static const licenseGpl = 'GNU General Public License v3';
+  static const licensePackages = 'Third-party packages';
+  static const licenseBuiltIn = 'Libraries built into the app';
+  static const licenseTexts = 'License texts for the libraries above';
+  static const licenseLoading = 'Loading the licenses';
+  static const licenseFailed = 'The licenses could not be read.';
+  static String licenseOf(String name) => 'License: $name';
 }
