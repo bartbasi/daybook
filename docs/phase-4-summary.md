@@ -11,10 +11,10 @@ Draft. Phase 4 is in progress, and this file is filled in as each step lands. Th
 | 2 Food parser and meal entry | In progress. Parser, food data layer, live re-parsing, the food entry screen, the correction sheet, the chips row, saved meals, barcode scanning, the food and recipe editors and the food speed tests are done, reviewed and pushed, and the temporary Data check screen is removed. Step 2 is complete |
 | 3 Goals and daily budget | Done. Reviewed and pushed: the budget math, the Goals screen, Other nutrients, Home's budget card and meters, "left today" on the food screen, and the budget scenario tests |
 | 4 Resistance training | In progress. The exercise library and the workout data layer are done, reviewed and pushed. The workout screens (the tab, the running workout, the set sheet, the rest timer in the app, the finish summary, and the way back from Home) are done, reviewed and pushed. The routine editor, the exercise picker, your own exercises, exercise detail and the weekly volume screen are done, reviewed and pushed. The alert when a rest ends, the workout speed tests and the workout device flow are done and reviewed. Step 4 is complete apart from the checks on your phone |
-| 5 Cardio | In progress. The Compendium MET table, the estimate and the cardio data layer are done, reviewed and pushed. The cardio screen is built and reviewed by reading, on the branch `cardio-screen`; its tests have only been run by CI, not on this computer (see "Cardio screen: where it stands") |
-| 6 Summaries | Not started |
-| 7 Health sync | Not started |
-| 8 About, settings, units | Not started |
+| 5 Cardio | Built and reviewed, not pushed yet. The MET table, the estimate, the cardio screen, Home's Exercise rows, the speed test and the device flow. The last round of fixes is in review |
+| 6 Summaries | Built and reviewed, not pushed yet. The data, the day view, top foods and the week. One more small fix round is running. The end-to-end sample day test (task 6.3) is not written yet |
+| 7 Health sync | Built and reviewed, not pushed yet. Reading weigh-ins and workouts, off by default, and its Settings section. Never built or run on a phone or on CI |
+| 8 About, settings, units | Built, in review, not pushed yet. Settings (units, meal slots, export, import, health), About and the License page. Fix rounds are running. The final all-targets test (task 8.4) is not written yet |
 
 ## On your phone now
 
@@ -158,6 +158,28 @@ Each is the recommended option from the plan's open questions, or a small call m
 126. **When you archive the meal slot that is the default from midnight, the next rule's slot takes over from midnight.**
 127. **A renamed meal slot shows its new name on past days too.** Archiving a slot hides it from the pickers and keeps its past meals.
 128. **The import confirmation counts strength workouts and cardio sessions separately.** The frame says only "workouts".
+129. **Health sync asks Health Connect for a fifth kind of data, steps, which the plan did not list.** The health package reads step records with every workout, and without that permission Android workouts come back empty with no error. Daybook never stores or shows steps, and the privacy text says so. Each kind is now read on its own, so unticking Steps on Health Connect's screen only stops workouts, not weigh-ins. Your choice: keep it; or drop it, and Android then reads weigh-ins only (it is one line). A reviewer also noted that Google Play asks for a reason for each health data type an app requests.
+130. **A health read counts only if Daybook stayed open in front for all of it**, and every read looks back 7 days. On Android the health package reports a failed background read as "nothing new", so without this days could be skipped silently.
+131. **Calories and distances from the health store that cannot be right are ignored.** Above 25 MET for your weight (or 40 kcal a minute with no weigh-in) the number is dropped and the session gets Daybook's own estimate or none. A pace above 12 mph for a walk, 40 for a run or 80 for a ride drops the distance. This does not catch the common case where two apps' records are added together for one ordinary workout; that still comes through doubled.
+132. **Sessions read from the health store get an estimate only for running, walking and cycling.** The plan's answer said "where the type maps to a Compendium row". Other kinds get the health store's own calories or none.
+133. **The privacy text that Health Connect links to is a small plain screen of its own**, so tapping that link does not start a second copy of Daybook against the same database. The same words are in Settings. On iPhone the text says Apple Health and does not mention steps.
+134. **An import keeps this phone's health switches and clears when it last read**, so the next read goes back 30 days. A side effect: health records from the last 30 days that you deleted in Daybook after the backup was made come back.
+135. **iPhone asks to read six kinds of health data** (workouts, three distances, active energy, weight). The Health app decides which are shown. A refusal cannot be detected on iPhone; Apple does not tell apps.
+136. **The cardio screen's bar by Save names the picked activity**, which the frame does not show. On a small phone with the number pad up there is not room for the activity's name, the matched line and two fields at once, and the 3-tap target needs Duration and Distance in view, so the list scrolls just enough to show Distance and the name can go out of view. The bar never scrolls. With the keyboard up the bar also drops its detail line.
+137. **On a small phone with the keyboard up, choosing a different activity takes a scroll and a tap**, where the design says one tap. The chips are above the fields and do not fit. On a larger phone they stay in view.
+138. **On first use the cardio screen opens with no cursor and no keyboard**, so "Other..." is in view. The cursor goes to Duration once an activity is picked. First use is 5 taps.
+139. **"Log cardio" is in the top row of the Workouts tab**, beside the title, so it is always in view. "Exercises" moved to the bottom of that tab's list and is also under More. This replaces decision 115.
+140. **A cardio preview that cannot be read says "Could not work out the estimate."** Save stays usable.
+141. **On the Summary, macro goals read as on Home (whole grams)**, a week's average goal reads like an amount, and only a goal typed on Other nutrients keeps its decimals (two at most).
+142. **A meal opened from a nutrient's top foods gets the same messages as on Home**, and if you go back while "Lunch deleted, Undo" is showing, the message follows you to the Summary tab.
+143. **A day with no food shows the calories card and "Nothing logged on this day."**, not a list of "not listed" rows.
+144. **Nutrient amounts: grams are whole; milligrams and micrograms show one decimal below 10.** There was no rule before.
+145. **Removing a meal slot offers Undo.** The plan says deletes offer Undo, and adding the name back would make a new slot.
+146. **After an import every tab is rebuilt from scratch**, so an Undo left over from before the import cannot act on the imported data.
+147. **Import refuses a file over 256 MB.** A heavy three-year diary is about 63 MB unzipped. Checking and importing that took about 13 seconds each on this computer, in the background with words on screen.
+148. **About opens links by trying and handling a refusal**, so the app did not need the manifest entries the plan listed, and gained no permission.
+149. **The License page is one scrolling page**: NOTICE, the GPL v3 text, every package's license, then the libraries built into the Android app. The frame showed two rows opening sub pages.
+150. **One library needs your decision before any release: desugar_jdk_libs, GPL version 2 with the Classpath Exception.** It may be linked into Daybook, but GPL version 2 says shipped object code must come with its source or a written offer of it. The options are a written offer on the License page and in the repo, or attaching that library's source archive to each GitHub release. The License page shows its copyright notices and where its source is. This extends decision 100. It is not legal advice.
 
 ## Open questions from the plan: answered
 
@@ -247,14 +269,21 @@ Two more behaviors to know about:
 - **A workout continued days after it started counts the whole span.** Time and calories run from the start to the last logged set, and the database has no place for breaks. Resume is offered only right after Finish, so this takes leaving a workout open for days and then logging another set. Typing your own calorie number, or deleting the workout, fixes it.
 - **A fast second tap near the bottom of the workout list can land on Skip.** When a set is logged the rest bar appears at once, and the list scrolls the next set into view about a third of a second later. In between, the place where a lower row's check was is the bar. Nothing is lost, but that set is not logged and the rest is skipped. Seen by reading the code, not on a phone; it is on the phone list.
 
-## Cardio screen: where it stands
+## Where things stand that are not on GitHub yet
 
-The cardio screen and its fixes are on the branch `cardio-screen`, not on main.
+Everything from the cardio screen onward is committed on this computer and not pushed, because the pieces were built side by side and each had review rounds. That is the cardio screen and its tests, the Summary tab, health sync, Settings with export and import, and About with the License page.
 
-- **Its tests have not been run on this computer.** The computer stopped the first local run for lack of memory, and local runs have been on hold since. The tests run on GitHub instead.
-- **Reviewed by reading, twice.** The reviewer found the numbers right (the bar shows exactly what a save or an edit stores) and approved the fixes.
-- **The Android emulator job** now uses a Pixel 6 sized screen. The default was 320 by 480, smaller than any phone Daybook is meant for, and the workout flow could not see its search results there with the keyboard up.
-- **One change was pushed without ever being run and broke both device jobs** (scrolling added to the workout flow). It was taken back in the next commit.
+- **Run here:** each task's own tests were run by its implementer, and the cardio screen's by a second pass after its first version turned out never to have been run. The whole suite has not been run in one go on a quiet tree since these pieces met.
+- **Never built:** health sync's Android and iPhone setup, the small native privacy screen, and the two new plugins for files and links have never been built, here or on CI.
+- **CI:** the last run on main passed the iOS jobs and failed the Android emulator job in the workout flow, on the runner's default 320 by 480 screen. A run on a branch with a Pixel 6 sized screen passed that job. That change is among the commits waiting.
+- **At 320 by 568 with the largest text size, the first "Start again" row is below the bottom bar on the Workouts tab**, so the 1-tap start needs a scroll there. It fits at the Fold's cover width with the largest text, and at 320 wide with normal text. Measured with the test font, which is wider than a phone's. One fix would be dropping the tab's own "Workouts" title at large text sizes.
+- **The same workout or weigh-in written to the health store by two apps arrives twice.**
+- **A session read from the health store uses the phone's current time zone for its day**, so one logged just after midnight before a clock change, or abroad, can land on the neighbouring day.
+- **The health package writes the kind of data and the time range of each read to Android's system log**, never the values. The file picker writes file names there when something fails.
+- **Memory during a large import is not measured on a phone.** On this computer the background work added about 240 MB for a three-year diary.
+- **An App Store upload may need a privacy manifest line** for a disk-space call inside a package the health plugin uses. A Phase 6 matter.
+- **Google Play will ask for a health data declaration and a privacy policy address** on the store listing. The screen in the app covers only Health Connect's own link.
+- **The device tests cannot count screens pushed**; the 3-tap cardio target's "no second screen" is proven in the local tests only.
 
 ## Not finished
 
@@ -307,6 +336,13 @@ Workouts (step 4, what is built so far), on the Z Fold 5:
 - Does the "Rest done" notification vibrate, and how does its small icon look in the status bar?
 - Turn Daybook's notifications off in the phone's settings, then start a rest: "Alert me when rest ends" should be back. Tap it: the phone either asks again or the app says notifications are turned off. Tell me which.
 - Log two sets quickly, one right after the other, on rows near the bottom of the screen. Tell me if the second tap ever lands on Skip.
+- Cardio: tap Cardio on Home. With a recent activity it should open with that activity named in the bar by Save, the cursor in Duration and the number pad up. Type 30, tap Next (Android) or the Distance field (iPhone), type 3.1, tap Save. Count your touches: 3. On the Fold's cover screen, tell me if Distance is hidden when the pad comes up.
+- Cardio, first time: it should open with no keyboard and "Other..." in view. Pick an activity; the cursor should go to Duration.
+- Summary: compare today's numbers with Home's. Tap a nutrient, tap a food, delete the meal, go back at once: "deleted, Undo" should follow you, and Undo should bring the meal back.
+- Settings, Export: save a backup to Files. Then Import that same file: the question should name the file, its date and its counts. Replace, and check your data is all there.
+- Settings, Health: turn sync on. Health Connect should list weight, exercise, distance, calories and steps. Untick Steps: weigh-ins should still arrive. Tap Health Connect's link to Daybook's privacy text: it should show a plain page and Back should return to Health Connect.
+- After a workout recorded by your watch arrives, compare its calories with what the watch app shows. Tell me if Daybook's is higher.
+- About: every link opens what it says. The License page scrolls to the end without stalling.
 - Scroll the Workouts tab down, start a routine from there, finish it and tap Done: the tab should be back at the top with "Start again" in view. Do the same by switching to another tab and back.
 - At the end of a rest the phone should buzz once. Tell me if the buzz is too weak to notice with the phone on a bench, and whether it still comes with touch vibration turned off in the phone's settings.
 - On the running workout screen, the rest timer's buttons and the last "+ Add set" should sit clear of the phone's bottom bar, with button navigation and with gestures.
