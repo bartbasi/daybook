@@ -145,6 +145,19 @@ Each is the recommended option from the plan's open questions, or a small call m
 113. **Picking a running, walking or cycling row from the "Other..." search** picks that activity and keeps that row as your chosen entry, as if you had picked it with Change.
 114. **Editing a cardio session shows a message with no Undo.** Deleting one has Undo, and so does saving a new one.
 115. **"Log cardio" on the Workouts tab** sits under the routines, beside New routine and Empty workout, and stays there while a workout is running.
+116. **On the Summary, a nutrient is "Over" only when the percent shown is above 100.** So a row never says "100%" and "Over" together. Home's meters decide from the grams shown ("70 of 70 g" is not over). The two screens can differ when a total is within one unit of its goal; each row agrees with itself.
+117. **Calories are not a row in the Summary's nutrient list.** They are in the card above it, which uses the same numbers as Home.
+118. **The week's "eaten of budget" sentence counts only days that have both food and a budget**, so it always adds up. The headline average is over every day with food. In a first week where goals start on Tuesday, Monday's food is in the average but not in the sentence.
+119. **A day counts as "with food" if anything was logged**, so a coffee-only day is in the averages.
+120. **Days before your first saved goals have no nutrient goals at all**, not even the Daily Values. Say if the Daily Values should apply from the start.
+121. **In the week's top foods, a food you renamed during the week shows its latest name.**
+122. **The frame's iron "42% of 18" is a slip.** The sample day's iron is 7.4676 mg, which is 41%. The reviewer worked out every other number on that frame from the bundled food data and they are right.
+123. **Settings that describe this phone are never taken from a backup, and an import keeps this phone's own values for them.** Today that is the rest alert; the health sync switches join it. A backup made on a phone that allows notifications must not turn the alert on for a phone that never did.
+124. **A backup is refused, and nothing is changed, when it holds values the app could not use**: a calorie goal that is not above zero, negative macros, a weigh-in outside the allowed range, negative calories or durations, ids that would stop later saves, no usable meal slot, or more than one workout still running.
+125. **Before the "Replace all data?" question, the backup is test-imported into a throwaway copy**, so a file that passes the check will import.
+126. **When you archive the meal slot that is the default from midnight, the next rule's slot takes over from midnight.**
+127. **A renamed meal slot shows its new name on past days too.** Archiving a slot hides it from the pickers and keeps its past meals.
+128. **The import confirmation counts strength workouts and cardio sessions separately.** The frame says only "workouts".
 
 ## Open questions from the plan: answered
 
