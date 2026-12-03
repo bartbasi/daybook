@@ -193,6 +193,16 @@ void main() {
       dir.deleteSync(recursive: true);
     });
     await importArchive(db, bytes);
+    // One small export first, not timed, so the test run's own first-use
+    // compiling of the export code is not counted as a frozen screen. A
+    // phone runs code that is compiled ahead of time.
+    final small = AppDatabase(NativeDatabase.memory());
+    await exportArchive(
+      small,
+      now: DateTime.utc(2026, 11, 12, 8),
+      appVersion: '1.0.0',
+    );
+    await small.close();
     printMemory('before export');
     final clock = Stopwatch()..start();
     late List<int> zip;
