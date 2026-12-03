@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The screen that Health Connect opens to show how Daybook uses health
+         data (PrivacyActivity.kt). The sentences must match healthPrivacyTitle
+         and healthPrivacyText in lib/strings.dart: a test compares them. A
+         paragraph break is \n\n. Keep apostrophes and ampersands out. -->
+    <string name="health_privacy_title">Your health data</string>
+    <string name="health_privacy_text">Health sync is off until you turn it on in Settings. When it is on, Daybook reads your weigh-ins and workouts from Health Connect and keeps them on this phone, in the Daybook database.\n\nDaybook only reads. It never writes anything to Health Connect.\n\nOn Android, Health Connect lists Steps as well, because workouts cannot be read without it. Daybook does not keep step counts.\n\nNothing is sent anywhere else. Daybook has no accounts, no ads and no tracking.\n\nYou can turn sync off in Settings at any time. Entries already read stay in Daybook until you delete them. You can also take away Daybook access in Health Connect.</string>
+</resources>

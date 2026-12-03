@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:daybook/clock.dart';
 import 'package:daybook/data/cardio_data.dart';
 import 'package:daybook/data/database.dart';
+import 'package:daybook/data/export_import.dart';
 import 'package:daybook/data/health_data.dart';
 import 'package:daybook/data/met_table.dart';
 import 'package:daybook/data/settings_data.dart';
@@ -34,7 +35,12 @@ class FakeHealth extends HealthSync {
   List<HealthWeight> weights = [];
   List<HealthWorkout> workouts = [];
   Object? readError;
+  Object? weightsError;
+  Object? workoutsError;
   Future<void>? gate;
+
+  /// Runs inside each read, after the gate (a test uses it to leave the app).
+  void Function()? during;
   final calls = <String>[];
   final windows = <(int, int)>[];
 
@@ -49,6 +55,8 @@ class FakeHealth extends HealthSync {
     calls.add('weights');
     windows.add((fromUtcMs, toUtcMs));
     await gate;
+    during?.call();
+    if (weightsError != null) throw weightsError!;
     if (readError != null) throw readError!;
     return weights;
   }
@@ -58,6 +66,8 @@ class FakeHealth extends HealthSync {
     calls.add('workouts');
     windows.add((fromUtcMs, toUtcMs));
     await gate;
+    during?.call();
+    if (workoutsError != null) throw workoutsError!;
     if (readError != null) throw readError!;
     return workouts;
   }
@@ -71,17 +81,20 @@ void main() {
   late FakeHealth store;
   late Now now;
   late HealthSyncer syncer;
+  var front = true;
 
   setUpAll(() async => table = await MetTable.load());
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
     store = FakeHealth();
+    front = true;
     now = Now.fromLocal('2026-11-12', 12 * 60, _cst);
     syncer = HealthSyncer(
       db: db,
       store: store,
       clock: () => now,
       loadTable: () async => table,
+      inFront: () => front,
     );
   });
   tearDown(() => db.close());
@@ -114,6 +127,11 @@ void main() {
   Future<List<WeightEntry>> allWeights() => db.select(db.weightEntries).get();
   Future<List<CardioSession>> allCardio() => db.select(db.cardioSessions).get();
 
+  Future<void> clearLastReads() async {
+    await db.setHealthLastRead(HealthType.weights, null);
+    await db.setHealthLastRead(HealthType.workouts, null);
+  }
+
   Future<void> turnOn() async {
     final r = await syncer.turnOn();
     expect(r.result, HealthResult.done);
@@ -130,7 +148,8 @@ void main() {
       expect(await allWeights(), isEmpty);
       final s = await db.getHealthSettings();
       expect(s.on, isFalse);
-      expect(s.lastReadMs, isNull);
+      expect(s.weightsLastReadMs, isNull);
+      expect(s.workoutsLastReadMs, isNull);
     });
 
     test('turning off stops all reading', () async {
@@ -156,16 +175,17 @@ void main() {
       expect(s.on, isTrue);
       expect(s.weights, isTrue);
       expect(s.workouts, isTrue);
-      expect(s.lastReadMs, now.utcMs);
+      expect(s.weightsLastReadMs, now.utcMs);
+      expect(s.workoutsLastReadMs, now.utcMs);
     });
 
     test('a refused permission leaves sync off and reads nothing', () async {
       store.access = HealthAccess.refused;
       final r = await syncer.turnOn();
-      expect(r.result, HealthResult.refused);
+      expect(r.result, HealthResult.denied);
       expect(store.calls, ['access']);
       expect((await db.getHealthSettings()).on, isFalse);
-      expect((await db.getHealthSettings()).lastReadMs, isNull);
+      expect((await db.getHealthSettings()).weightsLastReadMs, isNull);
     });
 
     test('a phone with no Health Connect leaves sync off', () async {
@@ -182,7 +202,8 @@ void main() {
       expect(r.result, HealthResult.failed);
       final s = await db.getHealthSettings();
       expect(s.on, isTrue);
-      expect(s.lastReadMs, isNull);
+      expect(s.weightsLastReadMs, isNull);
+      expect(s.workoutsLastReadMs, isNull);
     });
   });
 
@@ -193,7 +214,7 @@ void main() {
       await turnOn();
       store.calls.clear();
       await db.setHealthWorkouts(false);
-      await db.setHealthLastRead(null);
+      await clearLastReads();
       await syncer.readIfDue();
       expect(store.calls, ['weights']);
     });
@@ -202,7 +223,7 @@ void main() {
       await turnOn();
       store.calls.clear();
       await db.setHealthWeights(false);
-      await db.setHealthLastRead(null);
+      await clearLastReads();
       await syncer.readIfDue();
       expect(store.calls, ['workouts']);
     });
@@ -212,7 +233,7 @@ void main() {
       await turnOn();
       await db.setHealthWeights(false);
       await db.setHealthWorkouts(false);
-      await db.setHealthLastRead(null);
+      await clearLastReads();
       store.calls.clear();
       expect((await syncer.readIfDue()).result, HealthResult.done);
       expect(store.calls, isEmpty);
@@ -241,7 +262,7 @@ void main() {
   });
 
   group('when it reads', () {
-    test('later reads start at the last read minus two days', () async {
+    test('later reads start at the last read minus seven days', () async {
       await turnOn();
       final first = now.utcMs;
       store.windows.clear();
@@ -251,9 +272,10 @@ void main() {
 
       now = Now.fromLocal('2026-11-13', 9 * 60, _cst);
       expect((await syncer.readIfDue()).result, HealthResult.done);
-      expect(store.windows.first.$1, first - 2 * _day);
+      expect(store.windows.first.$1, first - 7 * _day);
       expect(store.windows.first.$2, now.utcMs);
-      expect((await db.getHealthSettings()).lastReadMs, now.utcMs);
+      expect((await db.getHealthSettings()).weightsLastReadMs, now.utcMs);
+      expect((await db.getHealthSettings()).workoutsLastReadMs, now.utcMs);
     });
 
     test('within 15 minutes of the last read it does not read again',
@@ -266,16 +288,24 @@ void main() {
       expect((await syncer.readIfDue()).result, HealthResult.done);
     });
 
+    test('at exactly 15 minutes it reads', () async {
+      await turnOn();
+      now = Now(utcMs: now.utcMs + 15 * _min - 1, offsetMinutes: _cst);
+      expect((await syncer.readIfDue()).result, HealthResult.tooSoon);
+      now = Now(utcMs: now.utcMs + 1, offsetMinutes: _cst);
+      expect((await syncer.readIfDue()).result, HealthResult.done);
+    });
+
     test('a failed read leaves the last read time and writes nothing',
         () async {
       await turnOn();
-      final before = (await db.getHealthSettings()).lastReadMs;
+      final before = (await db.getHealthSettings()).weightsLastReadMs;
       store.weights = [weigh('w9', 80, at('2026-11-13', 7, 0))];
       store.readError = Exception('boom');
       now = Now.fromLocal('2026-11-14', 9 * 60, _cst);
       final r = await syncer.readIfDue();
       expect(r.result, HealthResult.failed);
-      expect((await db.getHealthSettings()).lastReadMs, before);
+      expect((await db.getHealthSettings()).weightsLastReadMs, before);
       expect(await allWeights(), isEmpty);
     });
 
@@ -284,7 +314,7 @@ void main() {
       await turnOn();
       store.readError = const HealthStoreException(HealthFailure.denied);
       now = Now.fromLocal('2026-11-14', 9 * 60, _cst);
-      expect((await syncer.readIfDue()).result, HealthResult.refused);
+      expect((await syncer.readIfDue()).result, HealthResult.denied);
     });
 
     test('two reads cannot run at once', () async {
@@ -606,11 +636,15 @@ void main() {
           closeTo(10.5 * 90 * 0.5, 1e-9));
     });
 
-    test('a session the backup import would refuse is skipped', () async {
+    test('a session with a zero or negative length, or a negative or non-finite '
+        'number, is skipped', () async {
       store.workouts = [
         work('neg-kcal', kcal: -1, start: at('2026-11-12', 6, 0)),
         work('neg-dist', meters: -5, start: at('2026-11-12', 6, 30)),
         work('nan-dist', meters: double.nan, start: at('2026-11-12', 6, 40)),
+        work('inf-dist', meters: double.infinity, start: at('2026-11-12', 6, 42)),
+        work('nan-kcal', kcal: double.nan, start: at('2026-11-12', 6, 44)),
+        work('inf-kcal', kcal: double.infinity, start: at('2026-11-12', 6, 46)),
         work('negative-length', minutes: -5, start: at('2026-11-12', 6, 50)),
         work('ok', start: at('2026-11-12', 10, 0)),
       ];
@@ -682,6 +716,504 @@ void main() {
     test('the store exception names only the kind', () {
       const e = HealthStoreException(HealthFailure.failed);
       expect(e.toString(), 'HealthStoreException(failed)');
+    });
+  });
+
+  group('each type on its own', () {
+    const denied = HealthStoreException(HealthFailure.denied);
+
+    test('weigh-ins allowed, workouts denied: weigh-ins arrive and are timed',
+        () async {
+      store.weights = [weigh('w1', 80, at('2026-11-12', 7, 0))];
+      store.workouts = [work('s1')];
+      store.workoutsError = denied;
+      final r = await syncer.turnOn();
+      expect(r.result, HealthResult.done);
+      expect(r.weights.result, HealthResult.done);
+      expect(r.weights.added, 1);
+      expect(r.workouts.result, HealthResult.denied);
+      expect(r.workouts.added, 0);
+      expect(await allWeights(), hasLength(1));
+      expect(await allCardio(), isEmpty);
+      final s = await db.getHealthSettings();
+      expect(s.on, isTrue);
+      expect(s.weightsLastReadMs, now.utcMs);
+      expect(s.workoutsLastReadMs, isNull);
+    });
+
+    test('workouts allowed, weigh-ins denied: workouts arrive and are timed',
+        () async {
+      store.weights = [weigh('w1', 80, at('2026-11-12', 7, 0))];
+      store.workouts = [work('s1')];
+      store.weightsError = denied;
+      final r = await syncer.turnOn();
+      expect(r.result, HealthResult.done);
+      expect(r.weights.result, HealthResult.denied);
+      expect(r.workouts.result, HealthResult.done);
+      expect(r.workouts.added, 1);
+      expect(await allWeights(), isEmpty);
+      expect(await allCardio(), hasLength(1));
+      final s = await db.getHealthSettings();
+      expect(s.weightsLastReadMs, isNull);
+      expect(s.workoutsLastReadMs, now.utcMs);
+    });
+
+    test('a type that was denied is asked again, from 30 days back, later',
+        () async {
+      store.workoutsError = denied;
+      await syncer.turnOn();
+      final first = now.utcMs;
+      store.workoutsError = null;
+      store.workouts = [work('s1')];
+      store.windows.clear();
+      now = Now.fromLocal('2026-11-13', 9 * 60, _cst);
+      final r = await syncer.readIfDue();
+      expect(r.workouts.result, HealthResult.done);
+      expect(r.workouts.added, 1);
+      // Weigh-ins had a last read, workouts had none.
+      expect(store.windows[0].$1, first - 7 * _day);
+      expect(store.windows[1].$1, now.utcMs - 30 * _day);
+    });
+
+    test('a permission taken away between two reads stops only that type',
+        () async {
+      store.weights = [weigh('w1', 80, at('2026-11-12', 7, 0))];
+      await turnOn();
+      final first = now.utcMs;
+      store.weights = [weigh('w2', 81, at('2026-11-13', 7, 0))];
+      store.workoutsError = denied;
+      now = Now.fromLocal('2026-11-13', 9 * 60, _cst);
+      final r = await syncer.readIfDue();
+      expect(r.weights.result, HealthResult.done);
+      expect(r.workouts.result, HealthResult.denied);
+      expect(await allWeights(), hasLength(2));
+      final s = await db.getHealthSettings();
+      expect(s.weightsLastReadMs, now.utcMs);
+      expect(s.workoutsLastReadMs, first);
+    });
+
+    test('one type failing does not stop the other', () async {
+      store.weights = [weigh('w1', 80, at('2026-11-12', 7, 0))];
+      store.weightsError = StateError('x');
+      store.workouts = [work('s1')];
+      final r = await syncer.turnOn();
+      expect(r.weights.result, HealthResult.failed);
+      expect(r.workouts.result, HealthResult.done);
+      expect(await allCardio(), hasLength(1));
+    });
+
+    test('both denied or failed gives that answer for the read as a whole',
+        () async {
+      store.readError = denied;
+      var r = await syncer.turnOn();
+      expect(r.result, HealthResult.denied);
+      expect(r.weights.result, HealthResult.denied);
+      expect(r.workouts.result, HealthResult.denied);
+      store.readError = StateError('x');
+      now = Now.fromLocal('2026-11-13', 9 * 60, _cst);
+      r = await syncer.readIfDue();
+      expect(r.result, HealthResult.failed);
+    });
+
+    test('a store with no Health Connect says unavailable for the type',
+        () async {
+      store.workoutsError = const HealthStoreException(HealthFailure.unavailable);
+      final r = await syncer.turnOn();
+      expect(r.workouts.result, HealthResult.unavailable);
+      expect(r.weights.result, HealthResult.done);
+    });
+
+    test('a type that is switched off says off, and sync off says off for both',
+        () async {
+      await turnOn();
+      await db.setHealthWorkouts(false);
+      now = Now.fromLocal('2026-11-13', 9 * 60, _cst);
+      var r = await syncer.readIfDue();
+      expect(r.weights.result, HealthResult.done);
+      expect(r.workouts.result, HealthResult.off);
+      await syncer.turnOff();
+      r = await syncer.readIfDue();
+      expect(r.result, HealthResult.off);
+      expect(r.weights.result, HealthResult.off);
+      expect(r.workouts.result, HealthResult.off);
+    });
+
+    test('each type has its own 15 minute gap', () async {
+      store.workoutsError = denied;
+      await syncer.turnOn();
+      store.workoutsError = null;
+      store.calls.clear();
+      // 10 minutes on: weigh-ins are too soon, workouts never had a read.
+      now = Now(utcMs: now.utcMs + 10 * _min, offsetMinutes: _cst);
+      final r = await syncer.readIfDue();
+      expect(r.weights.result, HealthResult.tooSoon);
+      expect(r.workouts.result, HealthResult.done);
+      expect(store.calls, ['workouts']);
+    });
+  });
+
+  group('one type\'s switch', () {
+    test('turning it on reads 30 days of that type and times only that type',
+        () async {
+      await turnOn();
+      final first = now.utcMs;
+      await db.setHealthWeights(false);
+      store.calls.clear();
+      store.windows.clear();
+      now = Now.fromLocal('2026-11-20', 12 * 60, _cst);
+      final r = await syncer.setReadWeights(true);
+      expect(r.weights.result, HealthResult.done);
+      expect(r.workouts.result, HealthResult.notAsked);
+      expect(store.calls, ['weights']);
+      expect(store.windows.single.$1, now.utcMs - 30 * _day);
+      final s = await db.getHealthSettings();
+      expect(s.weightsLastReadMs, now.utcMs);
+      expect(s.workoutsLastReadMs, first);
+    });
+
+    test('a switch turned on while a read runs is read when that read ends',
+        () async {
+      await turnOn();
+      await db.setHealthWorkouts(false);
+      final gate = Completer<void>();
+      store.gate = gate.future;
+      store.calls.clear();
+      store.windows.clear();
+      now = Now.fromLocal('2026-11-14', 9 * 60, _cst);
+      final running = syncer.readIfDue();
+      await Future<void>.delayed(Duration.zero);
+      final r = await syncer.setReadWorkouts(true);
+      expect(r.result, HealthResult.busy);
+      expect((await db.getHealthSettings()).workouts, isTrue);
+      expect(store.calls, ['weights']);
+      gate.complete();
+      await running;
+      expect(store.calls, ['weights', 'workouts']);
+      expect(store.windows.last.$1, now.utcMs - 30 * _day);
+      expect((await db.getHealthSettings()).workoutsLastReadMs, now.utcMs);
+    });
+
+    test('a second backfill while one runs is refused as busy', () async {
+      await turnOn();
+      final gate = Completer<void>();
+      store.gate = gate.future;
+      store.calls.clear();
+      now = Now.fromLocal('2026-11-14', 9 * 60, _cst);
+      final first = syncer.setReadWeights(true);
+      await Future<void>.delayed(Duration.zero);
+      final second = await syncer.setReadWeights(true);
+      expect(second.result, HealthResult.busy);
+      expect(store.calls, ['weights']);
+      gate.complete();
+      expect((await first).result, HealthResult.done);
+    });
+  });
+
+  group('the app must stay in front for a read', () {
+    test('a read that goes to the background loses nothing and is not timed',
+        () async {
+      store.weights = [weigh('w1', 80, at('2026-11-12', 7, 0))];
+      await turnOn();
+      final last = (await db.getHealthSettings()).weightsLastReadMs!;
+      store.weights = [weigh('w2', 81, at('2026-11-13', 7, 0))];
+      store.windows.clear();
+      store.during = () => front = false;
+      now = Now.fromLocal('2026-11-14', 9 * 60, _cst);
+      var r = await syncer.readIfDue();
+      expect(r.weights.result, HealthResult.failed);
+      expect(r.result, HealthResult.failed);
+      expect(await allWeights(), hasLength(1));
+      expect((await db.getHealthSettings()).weightsLastReadMs, last);
+      expect((await db.getHealthSettings()).workoutsLastReadMs, last);
+
+      // Back in front: the next read covers the same window and stores it.
+      front = true;
+      store.during = null;
+      store.windows.clear();
+      now = Now.fromLocal('2026-11-14', 9 * 60 + 30, _cst);
+      r = await syncer.readIfDue();
+      expect(r.weights.result, HealthResult.done);
+      expect(store.windows.first.$1, last - 7 * _day);
+      expect(await allWeights(), hasLength(2));
+    });
+
+    test('in the background nothing is asked of the store', () async {
+      await turnOn();
+      store.calls.clear();
+      front = false;
+      now = Now.fromLocal('2026-11-14', 9 * 60, _cst);
+      final r = await syncer.readIfDue();
+      expect(r.result, HealthResult.failed);
+      expect(store.calls, isEmpty);
+    });
+  });
+
+  group('the clock', () {
+    test('a last read in the future counts as no last read', () async {
+      await turnOn();
+      final future = now.utcMs + 3 * _day;
+      await db.setHealthLastRead(HealthType.weights, future);
+      await db.setHealthLastRead(HealthType.workouts, future);
+      store.windows.clear();
+      final r = await syncer.readIfDue();
+      // Not "too soon", and never a window that starts after it ends.
+      expect(r.result, HealthResult.done);
+      expect(store.windows, hasLength(2));
+      for (final w in store.windows) {
+        expect(w.$1, now.utcMs - 30 * _day);
+        expect(w.$1, lessThan(w.$2));
+      }
+      expect((await db.getHealthSettings()).weightsLastReadMs, now.utcMs);
+    });
+  });
+
+  group('writing', () {
+    // A trigger makes the second row of a read fail, so the write stops part
+    // way through.
+    Future<void> failOn(String table, String sourceId) => db.customStatement(
+      'CREATE TRIGGER stop BEFORE INSERT ON $table '
+      "WHEN NEW.source_id = '$sourceId' "
+      "BEGIN SELECT RAISE(ABORT, 'stop'); END",
+    );
+
+    test('weigh-in rows and the last read time go in together', () async {
+      await failOn('weight_entries', 'bad');
+      store.weights = [
+        weigh('ok', 80, at('2026-11-12', 7, 0)),
+        weigh('bad', 81, at('2026-11-12', 7, 1)),
+      ];
+      final r = await syncer.turnOn();
+      expect(r.weights.result, HealthResult.failed);
+      expect(await allWeights(), isEmpty);
+      expect((await db.getHealthSettings()).weightsLastReadMs, isNull);
+    });
+
+    test('workout rows and the last read time go in together', () async {
+      await failOn('cardio_sessions', 'bad');
+      store.workouts = [
+        work('ok', start: at('2026-11-12', 8, 0)),
+        work('bad', start: at('2026-11-12', 9, 0)),
+      ];
+      final r = await syncer.turnOn();
+      expect(r.workouts.result, HealthResult.failed);
+      expect(await allCardio(), isEmpty);
+      expect((await db.getHealthSettings()).workoutsLastReadMs, isNull);
+      // The other type was not held back.
+      expect(r.weights.result, HealthResult.done);
+      expect((await db.getHealthSettings()).weightsLastReadMs, now.utcMs);
+    });
+  });
+
+  group('platform numbers that cannot be right', () {
+    Future<void> weighIn80() => db
+        .saveWeight(80, UnitSystem.metric, Now.fromLocal('2026-11-10', 7 * 60, _cst))
+        .then((_) {});
+
+    Future<CardioSession> one(HealthWorkout k) async {
+      store.workouts = [k];
+      await turnOn();
+      return (await allCardio()).single;
+    }
+
+    test('calories at 25 MET for the weigh-in weight are kept', () async {
+      await weighIn80();
+      // 30 minutes at 80 kg: 25 x 80 x 0.5 = 1000.
+      final row = await one(work('s', type: 'YOGA', kcal: 1000));
+      expect(row.kcalOverride, 1000);
+    });
+
+    test('calories above 25 MET are ignored, and a mapped type is estimated',
+        () async {
+      await weighIn80();
+      final row = await one(work('s', type: 'RUNNING', kcal: 1000.5));
+      expect(row.kcalOverride, isNull);
+      expect(row.kcalEstimated, closeTo(10.5 * 80 * 0.5, 1e-9));
+    });
+
+    test('calories above 25 MET on an unmapped type leave it with none',
+        () async {
+      await weighIn80();
+      final row = await one(work('s', type: 'YOGA', kcal: 1000.5));
+      expect(row.kcalOverride, isNull);
+      expect(row.kcalEstimated, isNull);
+      expect(row.effectiveKcal, isNull);
+    });
+
+    test('the weigh-in used is the one on or before the day of the session',
+        () async {
+      // 100 kg from 2026-11-12 raises the limit to 1250. The session is that day.
+      await db.saveWeight(
+        100,
+        UnitSystem.metric,
+        Now.fromLocal('2026-11-12', 6 * 60, _cst),
+      );
+      final row = await one(work('s', type: 'YOGA', kcal: 1250));
+      expect(row.kcalOverride, 1250);
+    });
+
+    test('with no weigh-in the limit is 40 kcal a minute', () async {
+      final kept = await one(work('a', type: 'YOGA', kcal: 1200));
+      expect(kept.kcalOverride, 1200);
+    });
+
+    test('with no weigh-in, more than 40 kcal a minute is ignored', () async {
+      final row = await one(work('a', type: 'YOGA', kcal: 1201));
+      expect(row.kcalOverride, isNull);
+    });
+
+    test('a running pace of 40 mph is kept, above it the distance is ignored',
+        () async {
+      // 30 minutes: 19.95 miles is 39.9 mph, 20.05 miles is 40.1 mph.
+      store.workouts = [
+        work('ok', meters: milesToMeters(19.95), start: at('2026-11-12', 8, 0)),
+        work('fast', meters: milesToMeters(20.05), start: at('2026-11-12', 9, 0)),
+        work(
+          'walk',
+          type: 'WALKING',
+          meters: milesToMeters(20.05),
+          start: at('2026-11-12', 10, 0),
+        ),
+      ];
+      await turnOn();
+      final rows = {for (final r in await allCardio()) r.sourceId!: r};
+      expect(rows['ok']!.distanceMeters, milesToMeters(19.95));
+      expect(rows['fast']!.distanceMeters, isNull);
+      expect(rows['walk']!.distanceMeters, isNull);
+      // With the distance gone the session takes the general entry.
+      expect(rows['fast']!.activityCode, '12145');
+    });
+
+    test('a bicycling pace of 80 mph is kept, above it the distance is ignored',
+        () async {
+      store.workouts = [
+        work(
+          'ok',
+          type: 'BIKING',
+          meters: milesToMeters(39.9),
+          start: at('2026-11-12', 8, 0),
+        ),
+        work(
+          'fast',
+          type: 'BIKING',
+          meters: milesToMeters(40.1),
+          start: at('2026-11-12', 9, 0),
+        ),
+      ];
+      await turnOn();
+      final rows = {for (final r in await allCardio()) r.sourceId!: r};
+      expect(rows['ok']!.distanceMeters, milesToMeters(39.9));
+      expect(rows['fast']!.distanceMeters, isNull);
+    });
+  });
+
+  group('session lengths', () {
+    test('seconds that are not whole minutes are kept, milliseconds rounded '
+        'to the nearest second', () async {
+      final s = at('2026-11-12', 8, 0);
+      store.workouts = [
+        // 90.4 s -> 90 s.
+        HealthWorkout(id: 'a', startUtcMs: s, endUtcMs: s + 90400, type: 'YOGA'),
+        // 90.5 s -> 91 s (half rounds up).
+        HealthWorkout(
+          id: 'b',
+          startUtcMs: s + _min * 5,
+          endUtcMs: s + _min * 5 + 90500,
+          type: 'YOGA',
+        ),
+        // 0.4 s -> 0 s: no length, skipped.
+        HealthWorkout(
+          id: 'c',
+          startUtcMs: s + _min * 9,
+          endUtcMs: s + _min * 9 + 400,
+          type: 'YOGA',
+        ),
+      ];
+      await turnOn();
+      final rows = {for (final r in await allCardio()) r.sourceId!: r};
+      expect(rows['a']!.durationSeconds, 90);
+      expect(rows['b']!.durationSeconds, 91);
+      expect(rows.containsKey('c'), isFalse);
+    });
+  });
+
+  group('a backup never carries the health settings of this phone', () {
+    Future<List<int>> backupWithSyncOn() async {
+      final other = AppDatabase(NativeDatabase.memory());
+      addTearDown(other.close);
+      await other.setHealthOn(true);
+      await other.setHealthWeights(false);
+      await other.setHealthLastRead(HealthType.weights, 5);
+      await other.setHealthLastRead(HealthType.workouts, 6);
+      return exportArchive(other, now: DateTime.utc(2026, 11, 12), appVersion: '1.0.0');
+    }
+
+    test('a file with sync on does not switch it on here', () async {
+      final bytes = await backupWithSyncOn();
+      await importArchive(db, bytes);
+      final s = await db.getHealthSettings();
+      expect(s.on, isFalse);
+      expect(s.weights, isTrue);
+    });
+
+    test('the sync of this phone stays on and its switches stay as they were',
+        () async {
+      final bytes = await backupWithSyncOn();
+      await db.setHealthOn(true);
+      await db.setHealthWorkouts(false);
+      await importArchive(db, bytes);
+      final s = await db.getHealthSettings();
+      expect(s.on, isTrue);
+      expect(s.weights, isTrue);
+      expect(s.workouts, isFalse);
+    });
+
+    test('an import clears the last read times and keeps the switches, so '
+        'the next read goes back 30 days', () async {
+      final bytes = await backupWithSyncOn();
+      await turnOn();
+      final yesterday = now.utcMs - _day;
+      await db.setHealthLastRead(HealthType.weights, yesterday);
+      await db.setHealthLastRead(HealthType.workouts, yesterday);
+      await importArchive(db, bytes);
+      final s = await db.getHealthSettings();
+      expect(s.on, isTrue);
+      // Neither this phone's times nor the file's (5 and 6) are there.
+      expect(s.weightsLastReadMs, isNull);
+      expect(s.workoutsLastReadMs, isNull);
+      store.windows.clear();
+      now = Now(utcMs: now.utcMs + 20 * _min, offsetMinutes: _cst);
+      expect((await syncer.readIfDue()).result, HealthResult.done);
+      expect(store.windows, hasLength(2));
+      for (final w in store.windows) {
+        expect(w.$1, now.utcMs - 30 * _day);
+      }
+    });
+
+    test('rows the file holds as deleted stay deleted when the month is read '
+        'again', () async {
+      store.weights = [weigh('w1', 80, at('2026-11-12', 7, 0))];
+      await turnOn();
+      final other = AppDatabase(NativeDatabase.memory());
+      addTearDown(other.close);
+      await other.setHealthOn(true);
+      await other.customStatement(
+        'INSERT INTO weight_entries (local_date, measured_at_ms, '
+        'tz_offset_minutes, weight_kg, source, source_id, created_at_ms, '
+        'updated_at_ms, deleted_at_ms) VALUES '
+        "('2026-11-12', ${at('2026-11-12', 7, 0)}, $_cst, 80, "
+        "'health_connect', 'w1', 1, 1, 2)",
+      );
+      final bytes = await exportArchive(
+        other,
+        now: DateTime.utc(2026, 11, 12),
+        appVersion: '1.0.0',
+      );
+      await importArchive(db, bytes);
+      now = Now(utcMs: now.utcMs + 20 * _min, offsetMinutes: _cst);
+      await syncer.readIfDue();
+      final rows = await allWeights();
+      expect(rows, hasLength(1));
+      expect(rows.single.deletedAtMs, isNotNull);
     });
   });
 }

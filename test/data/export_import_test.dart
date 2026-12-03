@@ -1441,7 +1441,9 @@ void main() {
         ),
       );
       expect(await settingsOf(db), {
-        for (final k in deviceOnlySettingKeys) k: 'phone-$k',
+        // The health last-read times are kept out of the file but then cleared.
+        for (final k in deviceOnlySettingKeys)
+          if (!clearedOnImportSettingKeys.contains(k)) k: 'phone-$k',
         'note': 'from file',
       });
     });

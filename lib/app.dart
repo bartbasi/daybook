@@ -15,12 +15,10 @@ import 'data/settings_data.dart';
 import 'data/weight_data.dart';
 import 'platform/barcode.dart';
 import 'platform/health_sync.dart';
-import 'platform/launch_intent.dart';
 import 'platform/rest_alert.dart';
 import 'platform/weight_widget.dart';
 import 'screens/food/food_entry_screen.dart' show FoodEntryScreenState;
 import 'screens/home/home_screen.dart';
-import 'screens/more/health_privacy_screen.dart';
 import 'screens/more/more_screen.dart';
 import 'screens/weight/weight_sheet.dart' show weightSheetOpen;
 import 'screens/weight/weight_tab.dart';
@@ -93,7 +91,16 @@ class _DaybookAppState extends State<DaybookApp> {
     db: widget.db,
     store: widget.healthSync ?? PluginHealthSync(),
     clock: widget.clock,
+    inFront: _appInFront,
   );
+
+  // A health read counts only if the app stayed in front for all of it.
+  static bool _appInFront() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null ||
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+  }
 
   late final OffClient _off =
       widget.offClient ??
@@ -206,15 +213,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     readWidgetLaunchLink().then(_onLink);
     // Tapped while the app is already running.
     _linksSub = widgetLinks().listen(_onLink);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _showHealthPrivacy());
-  }
-
-  /// Health Connect opened the app to show how it uses health data.
-  Future<void> _showHealthPrivacy() async {
-    if (!await healthPrivacyRequested() || !mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const HealthPrivacyScreen()),
-    );
   }
 
   @override
@@ -297,7 +295,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       scope.restTimer?.appResumed();
       // Does nothing at all unless the user turned health sync on.
       unawaited(scope.health?.readIfDue());
-      unawaited(_showHealthPrivacy());
       setState(() {});
       _syncWidget();
       _scheduleMidnight();

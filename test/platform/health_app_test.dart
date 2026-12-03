@@ -9,6 +9,7 @@ import 'package:daybook/data/database.dart';
 import 'package:daybook/data/settings_data.dart';
 import 'package:daybook/platform/health_sync.dart';
 import 'package:daybook/screens/more/health_privacy_screen.dart';
+import 'package:daybook/strings.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -127,15 +128,14 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('Health Connect asking how health data is used shows the '
-      'privacy screen, once', (tester) async {
-    var asked = true;
+  testWidgets('the app no longer asks anything on the launch channel',
+      (tester) async {
+    final calls = <MethodCall>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('daybook/launch'),
       (c) async {
-        final r = asked;
-        asked = false;
-        return r;
+        calls.add(c);
+        return true;
       },
     );
     addTearDown(
@@ -145,17 +145,16 @@ void main() {
       ),
     );
     await open(tester, _Counting());
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text(healthPrivacyTitle), findsOneWidget);
-    expect(find.textContaining('Nothing is sent anywhere else'), findsOneWidget);
-    expect(find.textContaining('never writes'), findsOneWidget);
-    expect(find.byType(HealthPrivacyScreen), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    expect(find.text(healthPrivacyTitle), findsNothing);
     await resume(tester);
-    expect(find.text(healthPrivacyTitle), findsNothing);
+    expect(calls, isEmpty);
+    expect(find.byType(HealthPrivacyScreen), findsNothing);
     await close(tester);
+  });
+
+  testWidgets('the in-app privacy screen shows the text', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: HealthPrivacyScreen()));
+    expect(find.text(S.healthPrivacyTitle), findsOneWidget);
+    expect(find.textContaining('Nothing is sent anywhere else'), findsOneWidget);
+    expect(find.textContaining('lists Steps as well'), findsOneWidget);
   });
 }

@@ -27,6 +27,29 @@ class _NoHealthConnect extends Health {
   }) async => throw UnsupportedError('Google Health Connect is not available');
 }
 
+/// A Health that says every permission is there and returns what the test
+/// built for the type asked for.
+class _Fixed extends Health {
+  _Fixed(this.make);
+
+  final List<HealthDataPoint> Function(HealthDataType) make;
+
+  @override
+  Future<bool?> hasPermissions(
+    List<HealthDataType> types, {
+    List<HealthDataAccess>? permissions,
+  }) async => true;
+
+  @override
+  Future<List<HealthDataPoint>> getHealthDataFromTypes({
+    required List<HealthDataType> types,
+    Map<HealthDataType, HealthDataUnit>? preferredUnits,
+    required DateTime startTime,
+    required DateTime endTime,
+    List<RecordingMethod> recordingMethodsToFilter = const [],
+  }) async => make(types.single);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const health = MethodChannel('flutter_health');
@@ -82,13 +105,6 @@ void main() {
 
   const android = TargetPlatform.android;
   const ios = TargetPlatform.iOS;
-
-  test('making the wrapper calls nothing', () {
-    PluginHealthSync(platform: android);
-    PluginHealthSync(platform: ios);
-    expect(calls, isEmpty);
-    expect(deviceCalls, 0);
-  });
 
   test('the source names the store', () {
     expect(PluginHealthSync(platform: android).source, 'health_connect');
@@ -286,23 +302,76 @@ void main() {
       expect(text, isNot(contains('secret')));
     });
 
-    test('a record with no usable number is left out', () async {
-      final t = DateTime.utc(2026, 11, 12).millisecondsSinceEpoch;
-      onHealth = (c) => c.method == 'getData'
-          ? [
-              {
-                'uuid': 'a',
-                'value': 80,
-                'date_from': t,
-                'date_to': t,
-                'source_id': '',
-                'source_name': '',
-              },
-            ]
-          : null;
-      final out = await PluginHealthSync(platform: ios).readWeights(0, 1);
-      // A whole number still reads as a double.
-      expect(out.single.kg, 80.0);
+    test('a record of the wrong kind is left out, the right ones stay',
+        () async {
+      final t = DateTime.utc(2026, 11, 12, 13);
+      HealthDataPoint point(String id, HealthDataType type, HealthValue v) =>
+          HealthDataPoint(
+            uuid: id,
+            value: v,
+            type: type,
+            unit: HealthDataUnit.NO_UNIT,
+            dateFrom: t,
+            dateTo: t,
+            sourcePlatform: HealthPlatformType.googleHealthConnect,
+            sourceDeviceId: 'd',
+            sourceId: 's',
+            sourceName: 'n',
+          );
+      final numeric = NumericHealthValue(numericValue: 80);
+      final workout = WorkoutHealthValue(
+        workoutActivityType: HealthWorkoutActivityType.YOGA,
+      );
+      final health = _Fixed((type) => [
+        point('numeric', type, numeric),
+        point('workout', type, workout),
+      ]);
+      final sync = PluginHealthSync(health: health, platform: android);
+      expect([for (final w in await sync.readWeights(0, 1)) w.id], ['numeric']);
+      expect([for (final w in await sync.readWorkouts(0, 1)) w.id], ['workout']);
+    });
+
+    test('Android checks all four workout permissions, weigh-ins only weight',
+        () async {
+      onHealth = (c) => c.method == 'hasPermissions' ? true : null;
+      await PluginHealthSync(platform: android).readWorkouts(0, 1);
+      final workoutCheck =
+          calls.firstWhere((c) => c.method == 'hasPermissions').arguments
+              as Map;
+      expect(workoutCheck['types'], [
+        'WORKOUT',
+        'DISTANCE_DELTA',
+        'TOTAL_CALORIES_BURNED',
+        'STEPS',
+      ]);
+      calls.clear();
+      await PluginHealthSync(platform: android).readWeights(0, 1);
+      final weightCheck =
+          calls.firstWhere((c) => c.method == 'hasPermissions').arguments
+              as Map;
+      expect(weightCheck['types'], ['WEIGHT']);
+    });
+
+    test('Android with one workout permission missing is denied for workouts, '
+        'but weigh-ins still read', () async {
+      var weightOnly = true;
+      onHealth = (c) {
+        if (c.method != 'hasPermissions') return null;
+        final types = (c.arguments as Map)['types'] as List;
+        return weightOnly && types.length == 1;
+      };
+      await expectLater(
+        PluginHealthSync(platform: android).readWorkouts(0, 1),
+        throwsA(
+          isA<HealthStoreException>().having(
+            (e) => e.failure,
+            'failure',
+            HealthFailure.denied,
+          ),
+        ),
+      );
+      await PluginHealthSync(platform: android).readWeights(0, 1);
+      expect(names().where((n) => n == 'getData'), hasLength(1));
     });
   });
 

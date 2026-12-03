@@ -8,7 +8,9 @@ import 'package:health/health.dart';
 enum HealthAccess {
   granted,
 
-  /// The user said no (or only to some of it), or the phone failed to ask.
+  /// The user said no, or the phone failed to ask. On Android the answer is
+  /// "granted" when ANY permission was given, so a type that was not allowed
+  /// shows up later as [HealthFailure.denied] on its own read.
   refused,
 
   /// There is no Health Connect on this phone.

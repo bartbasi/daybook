@@ -12,7 +12,8 @@ import 'package:drift/native.dart';
 import '../app_info.dart';
 import '../clock.dart';
 import 'database.dart';
-import 'settings_data.dart' show deviceOnlySettingKeys;
+import 'settings_data.dart'
+    show clearedOnImportSettingKeys, deviceOnlySettingKeys;
 
 /// Why a file was refused, for a screen that words it its own way.
 enum ImportProblem {
@@ -251,7 +252,8 @@ Future<void> _write(
     await db.customStatement('PRAGMA defer_foreign_keys = ON');
     // This phone's own device-only settings go back in after the wipe.
     for (final s in await db.select(db.settings).get()) {
-      if (deviceOnlySettingKeys.contains(s.key)) {
+      if (deviceOnlySettingKeys.contains(s.key) &&
+          !clearedOnImportSettingKeys.contains(s.key)) {
         tables['settings']!.add({'key': s.key, 'value': s.value});
       }
     }

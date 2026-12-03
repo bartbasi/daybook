@@ -12,7 +12,12 @@ import 'food_data.dart' show liveQuery;
 /// takes these from a file and keeps this phone's own values. Export still
 /// writes them. Add a key here when a setting is about this device (what it
 /// allowed, what it is connected to).
-const deviceOnlySettingKeys = ['rest_alert'];
+const deviceOnlySettingKeys = ['rest_alert', ...healthSettingKeys];
+
+/// Device-only settings that an import also clears: the next read of the health
+/// store goes back 30 days, because the import replaced the rows that the last
+/// read had filled in (see [healthLastReadKeys]).
+const clearedOnImportSettingKeys = healthLastReadKeys;
 
 extension SettingsData on AppDatabase {
   UnitSystem _unitsOf(Setting? row) =>
@@ -328,22 +333,32 @@ class MealSlotUse {
 //
 // These keys describe THIS PHONE, not the user's data, like `rest_alert`: a
 // backup file must never switch sync on or carry a last-read time to another
-// phone. They must go on the device-only settings list that the import keeps
-// out of a backup (the list the review fixes are adding near the top of this
-// file). When that list exists, add [healthSettingKeys] to it.
+// phone, so all of them are on [deviceOnlySettingKeys]. The two last-read times
+// are also cleared by an import ([clearedOnImportSettingKeys]).
 
 const healthSyncKey = 'health_sync';
 const healthWeightsKey = 'health_weights';
 const healthWorkoutsKey = 'health_workouts';
-const healthLastReadKey = 'health_last_read_ms';
+const healthWeightsLastReadKey = 'health_weights_last_read_ms';
+const healthWorkoutsLastReadKey = 'health_workouts_last_read_ms';
+
+/// The last-read time of each type, kept apart so that one type that could not
+/// be read does not hold the other back.
+const healthLastReadKeys = [
+  healthWeightsLastReadKey,
+  healthWorkoutsLastReadKey,
+];
 
 /// Every key above, for the device-only list.
 const healthSettingKeys = [
   healthSyncKey,
   healthWeightsKey,
   healthWorkoutsKey,
-  healthLastReadKey,
+  ...healthLastReadKeys,
 ];
+
+/// The two things that are read from the health store.
+enum HealthType { weights, workouts }
 
 /// The sync switches and the time of the last successful read.
 class HealthSettings {
@@ -351,7 +366,8 @@ class HealthSettings {
     required this.on,
     required this.weights,
     required this.workouts,
-    required this.lastReadMs,
+    required this.weightsLastReadMs,
+    required this.workoutsLastReadMs,
   });
 
   /// The master switch.
@@ -363,8 +379,15 @@ class HealthSettings {
   /// Read workouts. On unless the user turned it off.
   final bool workouts;
 
-  /// UTC milliseconds of the last successful read, or null.
-  final int? lastReadMs;
+  /// UTC milliseconds of the last successful read of each type, or null.
+  final int? weightsLastReadMs;
+  final int? workoutsLastReadMs;
+
+  bool isOn(HealthType type) =>
+      type == HealthType.weights ? weights : workouts;
+
+  int? lastRead(HealthType type) =>
+      type == HealthType.weights ? weightsLastReadMs : workoutsLastReadMs;
 }
 
 extension HealthSettingsData on AppDatabase {
@@ -382,7 +405,8 @@ extension HealthSettingsData on AppDatabase {
       on: rows[healthSyncKey] == 'on',
       weights: rows[healthWeightsKey] != 'off',
       workouts: rows[healthWorkoutsKey] != 'off',
-      lastReadMs: int.tryParse(rows[healthLastReadKey] ?? ''),
+      weightsLastReadMs: int.tryParse(rows[healthWeightsLastReadKey] ?? ''),
+      workoutsLastReadMs: int.tryParse(rows[healthWorkoutsLastReadKey] ?? ''),
     );
   }
 
@@ -398,8 +422,13 @@ extension HealthSettingsData on AppDatabase {
   Future<void> setHealthWorkouts(bool on) =>
       _putSetting(healthWorkoutsKey, on ? 'on' : 'off');
 
-  /// Null forgets the time, so the next read goes back 30 days.
-  Future<void> setHealthLastRead(int? utcMs) => utcMs == null
-      ? (delete(settings)..where((s) => s.key.equals(healthLastReadKey))).go()
-      : _putSetting(healthLastReadKey, '$utcMs');
+  /// Null forgets the time, so the next read of that type goes back 30 days.
+  Future<void> setHealthLastRead(HealthType type, int? utcMs) {
+    final key = type == HealthType.weights
+        ? healthWeightsLastReadKey
+        : healthWorkoutsLastReadKey;
+    return utcMs == null
+        ? (delete(settings)..where((s) => s.key.equals(key))).go()
+        : _putSetting(key, '$utcMs');
+  }
 }
