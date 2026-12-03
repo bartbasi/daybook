@@ -110,7 +110,15 @@ Body weight for the calorie math comes from `weight_entries`, not from `profile`
   - `csv/<table>.csv`: one file per table, for spreadsheets;
   - `README.txt`: what the files are, and the Open Food Facts ODbL notice for cached products.
 - Import reads `daybook.json` and **replaces** all user data. The whole file is checked first. Then everything is written in one transaction, so a bad file changes nothing.
-- A file from a newer schema version is refused.
+- Only a file from the current schema version imports. An older or newer one is refused. The task that next changes the schema must add the step that reads older backups; a test with a frozen version 1 backup fails until it does.
+- Before the user is asked "Replace all data?", the file is test-imported into a throwaway database in memory, so a file that passes the check will import. The check returns only the file's date and its counts.
+- A file is refused, and nothing changes, when it:
+  - is not a Daybook backup, is damaged, or is missing a table or a required column;
+  - holds a table or column this version does not know;
+  - is over 256 MB;
+  - holds values the app could not use: a calorie goal that is not above zero or negative macros; a weigh-in outside the allowed range; negative calories on a workout or cardio session; a cardio session of 0 seconds or less; negative reps, weight or amounts; an id below 1 or above 2^53; no meal slot that is not archived; a default-time rule outside the day; more than one workout with no end time (rows marked deleted are not checked);
+  - points at a row that is not in the file.
+- Settings that describe this phone, not the user's data (`deviceOnlySettingKeys` in `lib/data/settings_data.dart`: the rest alert, the health sync switches), are never taken from a file. An import keeps this phone's own values for them.
 - Code: `lib/data/export_import.dart`. Tests: `test/data/export_import_test.dart`.
 
 The brief says "Export everything to a single file (JSON and CSV)". There were two readings:
