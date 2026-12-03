@@ -150,12 +150,13 @@ The estimate: 3.1 mi in 30 min is 6.2 mph, inside the 2024 Compendium band "Runn
 Conditions and extras:
 - First use: there is no recent activity yet, so nothing is picked. Tap **Other...**, type to search, and pick the activity: about 2 more taps plus a few keys.
 - A different activity adds 1 tap (its chip) or a search (Other...).
+- As built: on a small phone (375 x 667 and smaller) with the number pad up, the chips do not fit above the two fields, so a different activity there costs a scroll as well as the tap. On a larger phone the chips stay in view. The bar by Save names the picked activity at every size, so it is always on screen.
 - Heart rate is optional: tap the field, type, about 1 tap + 3 keys.
 - Overriding the calorie estimate: tap the field, type, about 1 tap + 3 keys.
 
 ### Decision for Bart: preselect the last activity
 
-Chosen: the most recent activity is picked when the screen opens, so a repeat run needs no activity tap. Rejected: nothing picked, which adds 1 tap every time but can never log the wrong activity without the user picking it. The picked activity is always shown in bold above the fields.
+Chosen: the most recent activity is picked when the screen opens, so a repeat run needs no activity tap. Rejected: nothing picked, which adds 1 tap every time but can never log the wrong activity without the user picking it. The picked activity is always shown in bold above the fields. As built, it is also named in the bar by Save, because on a small phone the bold line above the fields scrolls out of view when the number pad comes up.
 
 ## Measuring these in Phase 4
 
