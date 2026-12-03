@@ -35,6 +35,7 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.today,
     required this.onOpenWeightTab,
+    this.onOpenSummary,
   });
 
   /// Today's date from the clock. The shell computes it on every redraw.
@@ -42,6 +43,10 @@ class HomeScreen extends StatefulWidget {
 
   /// Tapping the weight row opens the Weight tab.
   final VoidCallback onOpenWeightTab;
+
+  /// Tapping the budget card opens the Summary tab, which shows today. Null
+  /// leaves the card as plain text.
+  final VoidCallback? onOpenSummary;
 
   @override
   State<HomeScreen> createState() => HomeScreenState();
@@ -454,6 +459,7 @@ class HomeScreenState extends State<HomeScreen> {
           goals: goals,
           day: day,
           onSetGoals: _openGoals,
+          onOpenSummary: widget.onOpenSummary,
         ),
         _Meals(slots: slots, day: day, onOpen: openFood),
         const SizedBox(height: 12),
@@ -648,8 +654,10 @@ class _BudgetPart extends StatelessWidget {
     required this.goals,
     required this.day,
     required this.onSetGoals,
+    required this.onOpenSummary,
   });
 
+  final VoidCallback? onOpenSummary;
   final DayBudget? budget;
   final bool loading;
   final bool failed;
@@ -701,7 +709,7 @@ class _BudgetPart extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _BudgetCard(budget: b),
+          _BudgetCard(budget: b, onTap: onOpenSummary),
           _Meters(macros: goals?.macros, log: day),
         ],
       ),
@@ -710,9 +718,10 @@ class _BudgetPart extends StatelessWidget {
 }
 
 class _BudgetCard extends StatelessWidget {
-  const _BudgetCard({required this.budget});
+  const _BudgetCard({required this.budget, required this.onTap});
 
   final DayBudget budget;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -727,33 +736,40 @@ class _BudgetCard extends StatelessWidget {
         budget.shownFood,
       ),
       excludeSemantics: true,
+      button: onTap != null,
+      hint: onTap == null ? null : S.summaryHomeHint,
+      onTap: onTap,
       child: Card(
         margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.end,
-                spacing: 8,
-                children: [
-                  Text(
-                    S.count(left.abs()),
-                    style: theme.textTheme.displaySmall,
-                  ),
-                  Text(left < 0 ? S.homeKcalOver : S.homeKcalLeft),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                S.homeBudgetSum(
-                  budget.shownGoal,
-                  budget.shownAddBack,
-                  budget.shownFood,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      S.count(left.abs()),
+                      style: theme.textTheme.displaySmall,
+                    ),
+                    Text(left < 0 ? S.homeKcalOver : S.homeKcalLeft),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Text(
+                  S.homeBudgetSum(
+                    budget.shownGoal,
+                    budget.shownAddBack,
+                    budget.shownFood,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

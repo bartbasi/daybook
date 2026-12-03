@@ -14,6 +14,7 @@ import 'package:daybook/util/units.dart';
 import 'package:daybook/screens/home/home_screen.dart';
 import 'package:daybook/screens/goals/goals_screen.dart';
 import 'package:daybook/screens/more/more_screen.dart';
+import 'package:daybook/screens/summary/summary_tab.dart';
 import 'package:daybook/screens/my_foods/my_foods_screen.dart';
 import 'package:daybook/screens/weight/weight_sheet.dart';
 import 'package:daybook/screens/weight/weight_tab.dart';
@@ -149,25 +150,24 @@ void main() {
     expect(find.byType(HomeScreen), findsOneWidget);
   });
 
-  appTest('tabs that are not built yet are disabled and cannot be '
-      'selected', (tester) async {
+  appTest('every tab can be selected; the Summary tab is built when first '
+      'opened, then kept', (tester) async {
     await openApp(tester);
-    expect(tab(tester, 'Today').enabled, isTrue);
-    expect(tab(tester, 'Weight').enabled, isTrue);
-    expect(tab(tester, 'More').enabled, isTrue);
-    expect(tab(tester, 'Workouts').enabled, isTrue);
-    for (final label in ['Summary']) {
-      expect(tab(tester, label).enabled, isFalse, reason: label);
-      await tester.tap(find.widgetWithText(NavigationDestination, label));
-      await tester.pump();
-      expect(
-        tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-        0,
-        reason: label,
-      );
-      expect(find.text('Thursday, Nov 12'), findsOneWidget, reason: label);
+    for (final label in ['Today', 'Summary', 'Workouts', 'Weight', 'More']) {
+      expect(tab(tester, label).enabled, isTrue, reason: label);
     }
-    expect(find.textContaining('oon'), findsNothing);
+    expect(find.byType(SummaryTab, skipOffstage: false), findsNothing);
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Summary'));
+    await settle(tester);
+    expect(find.byType(SummaryTab), findsOneWidget);
+    expect(
+      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      1,
+    );
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Today'));
+    await settle(tester);
+    expect(find.text('Thursday, Nov 12'), findsOneWidget);
+    expect(find.byType(SummaryTab, skipOffstage: false), findsOneWidget);
   });
 
   appTest('Workouts opens its tab, built when first opened, and Today comes '

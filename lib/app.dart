@@ -25,6 +25,7 @@ import 'screens/more/more_screen.dart';
 import 'screens/weight/weight_sheet.dart' show weightSheetOpen;
 import 'screens/weight/weight_tab.dart';
 import 'screens/workouts/rest_timer_bar.dart';
+import 'screens/summary/summary_tab.dart';
 import 'screens/workouts/workouts_tab.dart';
 import 'strings.dart';
 import 'util/units.dart';
@@ -40,6 +41,7 @@ class DaybookApp extends StatefulWidget {
     this.offClient,
     this.restAlert = const LocalRestAlert(),
     this.healthSync,
+    this.navigatorObservers = const [],
   });
 
   final AppDatabase db;
@@ -65,6 +67,9 @@ class DaybookApp extends StatefulWidget {
   /// The phone's health store. Left out, the real one; a test passes a fake.
   /// Nothing calls it while sync is off, which is the default.
   final HealthSync? healthSync;
+
+  /// Observers on the app's navigator. A test passes one to count routes.
+  final List<NavigatorObserver> navigatorObservers;
 
   @override
   State<DaybookApp> createState() => _DaybookAppState();
@@ -130,6 +135,7 @@ class _DaybookAppState extends State<DaybookApp> {
           colorSchemeSeed: Colors.teal,
           brightness: Brightness.dark,
         ),
+        navigatorObservers: widget.navigatorObservers,
         home: const HomeShell(),
       ),
     );
@@ -167,6 +173,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   static const _today = 0;
+  static const _summary = 1;
   static const _workouts = 2;
   static const _weight = 3;
 
@@ -176,6 +183,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   // The Workouts tab is built the first time it is opened, so the app does not
   // read workouts and the exercise list at start.
   var _workoutsOpened = false;
+  // The Summary tab likewise: built when first opened, then kept alive.
+  var _summaryOpened = false;
 
   // The home-screen widget shows the latest weigh-in. Listening to the
   // weights and the units here, and rewriting the widget on every change,
@@ -307,8 +316,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               key: _home,
               today: today,
               onOpenWeightTab: () => setState(() => _index = _weight),
+              onOpenSummary: () => setState(() {
+                _index = _summary;
+                _summaryOpened = true;
+              }),
             ),
-            const SizedBox.shrink(),
+            _summaryOpened
+                ? SummaryTab(today: today, selected: _index == _summary)
+                : const SizedBox.shrink(),
             _workoutsOpened
                 ? WorkoutsTab(today: today, selected: _index == _workouts)
                 : const SizedBox.shrink(),
@@ -325,6 +340,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           setState(() {
             _index = i;
             if (i == _workouts) _workoutsOpened = true;
+            if (i == _summary) _summaryOpened = true;
           });
         },
         destinations: const [
@@ -334,8 +350,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             label: S.tabToday,
           ),
           NavigationDestination(
-            enabled: false,
             icon: Icon(Icons.bar_chart_outlined),
+            selectedIcon: Icon(Icons.bar_chart),
             label: S.tabSummary,
           ),
           NavigationDestination(

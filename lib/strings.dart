@@ -2,6 +2,7 @@
 // Free software under the GNU GPL v3 with additional terms: see LICENSE and NOTICE.
 
 import 'app_info.dart';
+import 'math/calorie_budget.dart' show roundForDisplay;
 import 'util/dates.dart';
 import 'util/units.dart';
 
@@ -1554,4 +1555,150 @@ class S {
 
   // The Workouts tab.
   static const logCardio = 'Log cardio';
+
+  // The Summary tab (summary.html).
+  static const summaryDay = 'Day';
+  static const summaryWeek = 'Week';
+  static const summaryPrevDay = 'Previous day';
+  static const summaryNextDay = 'Next day';
+  static const summaryPrevWeek = 'Previous week';
+  static const summaryNextWeek = 'Next week';
+  static const summaryEaten = 'kcal eaten';
+  static const summaryNutrients = 'Nutrients, tap one for its top foods';
+  static const summaryNothingDay = 'Nothing logged on this day.';
+  static const summaryNothingWeek = 'Nothing logged this week.';
+  static const summaryFailed =
+      'Could not load the summary. It will try again when something changes.';
+  static const summaryNoGoal = 'no goal';
+  static const summaryOver = 'Over';
+  static const summaryHomeHint = 'Opens the summary';
+
+  /// 'Mon, Nov 2 to Sun, Nov 8'.
+  static String summaryWeekRange(String monday, String sunday, String today) =>
+      '${dayShort(monday, today)} to ${dayShort(sunday, today)}';
+
+  /// 'Budget 2,521 = goal 2,138 + exercise 383. 1,255 left.' Every number is
+  /// one of the day budget's shown numbers, so it adds up.
+  static String summaryBudgetLine(int goal, int exercise, int left) =>
+      'Budget ${count(goal + exercise)} = goal ${count(goal)} '
+      '+ exercise ${count(exercise)}. '
+      '${count(left.abs())} ${left < 0 ? 'over' : 'left'}.';
+  static String summaryBudgetSpoken(
+    int eaten,
+    int goal,
+    int exercise,
+    int left,
+  ) =>
+      '${count(eaten)} kcal eaten. Budget ${count(goal + exercise)}: '
+      'goal ${count(goal)} plus exercise ${count(exercise)}. '
+      '${count(left.abs())} ${left < 0 ? 'over' : 'left'}.';
+  static String summaryEatenSpoken(int eaten) => '${count(eaten)} kcal eaten.';
+
+  /// A nutrient amount without its unit. Grams are whole numbers; milligrams
+  /// and micrograms keep one decimal below 10 ("7.5 mg") and are whole from 10.
+  /// For showing only.
+  static String nutrientNumber(double v, String unit) {
+    if (unit != 'g' && v < 10) {
+      final tenths = roundForDisplay(v * 10);
+      return tenths % 10 == 0
+          ? '${tenths ~/ 10}'
+          : '${tenths ~/ 10}.${tenths % 10}';
+    }
+    return count(roundForDisplay(v));
+  }
+
+  static String nutrientAmount(double v, String unit) =>
+      '${nutrientNumber(v, unit)} ${nutrientUnit(unit)}';
+  static String nutrientAmountSpoken(double v, String unit) =>
+      '${nutrientNumber(v, unit)} ${unitSpoken(unit)}';
+  static String unitSpoken(String unit) => switch (unit) {
+    'kcal' => 'kilocalories',
+    'g' => 'grams',
+    'mg' => 'milligrams',
+    'µg' => 'micrograms',
+    _ => unit,
+  };
+
+  /// '58% of 150', or 'goal 0' for a goal of 0 (no percent), or 'no goal'.
+  static String summaryAgainstGoal(int? percent, String? goal) =>
+      goal == null
+      ? summaryNoGoal
+      : percent == null
+      ? 'goal $goal'
+      : '$percent% of $goal';
+  static String summaryAgainstGoalSpoken(int? percent, String? goal) =>
+      goal == null
+      ? summaryNoGoal
+      : percent == null
+      ? 'goal $goal'
+      : '$percent percent of $goal';
+
+  /// 'Protein, 86 grams, 58 percent of 150' and its over and not listed forms.
+  static String summaryRowSpoken({
+    required String name,
+    required String? amount,
+    required bool over,
+    required String against,
+  }) =>
+      '$name, ${over ? 'over, ' : ''}${amount ?? notListed}, $against';
+
+  // The nutrient screens.
+  static const summaryNotListedDay =
+      "None of this day's foods has a value for it, so there is no total.";
+  static const summaryNotListedWeek =
+      "None of this week's foods has a value for it, so there is no total.";
+  static const summaryDailyAverage = 'Daily average';
+  static const summaryDailyAverageTap =
+      "Daily average, tap one for the week's top foods";
+  static String summaryTopFoodsDay(String day, String today) => day == today
+      ? 'Top foods today'
+      : 'Top foods on ${dayShort(day, today)}';
+  static const summaryTopFoodsWeek = 'Top foods for the week';
+  static const summaryFoodsNone = 'No foods to list.';
+
+  /// 'Goal 150 g. 58% of the goal.'
+  static String summaryGoalSentence(
+    String? goal,
+    int? percent, {
+    required bool over,
+  }) {
+    if (goal == null) return 'No goal.';
+    if (percent == null) return 'Goal $goal.';
+    return 'Goal $goal. $percent% of the goal${over ? ', over' : ''}.';
+  }
+
+  /// '200 g, lunch': the amount as logged and the meal's name.
+  static String summaryFoodWhat(double q, String unit, String slot) =>
+      '${quantityText(q)}${unit.isEmpty ? '' : ' $unit'}, ${slot.toLowerCase()}';
+  static String summaryFoodSpoken(
+    String name,
+    String amount,
+    String what,
+    int share,
+  ) => '$name, $amount, $what, $share percent. Opens the meal.';
+  static String summaryWeekFoodSpoken(String name, String amount, int share) =>
+      '$name, $amount, $share percent';
+
+  // The week chart.
+  static String weekdayShort(String localDate) =>
+      _weekdays[parseDate(localDate).weekday - 1];
+  static const summaryChartKey =
+      "Bars are kcal eaten. The line is that day's budget (goal + exercise). "
+      'Hatched means over.';
+  static const summaryOverWord = 'over';
+  static const summaryAverageHeadline = 'kcal a day, average';
+  static String summaryWeekSentence(int eaten, int budget, int under) =>
+      'Eaten ${count(eaten)} of a ${count(budget)} budget this week: '
+      '${count(under.abs())} ${under < 0 ? 'over' : 'under'}.';
+  static String summaryDaySpoken(
+    String weekday,
+    int eaten,
+    int? budget,
+    bool over,
+  ) =>
+      budget == null
+      ? '$weekday: ${count(eaten)} kcal'
+      : '$weekday: ${count(eaten)} of ${count(budget)} kcal${over ? ', over' : ''}';
+  static String summaryDayEmptySpoken(String weekday, {required bool future}) =>
+      '$weekday: ${future ? 'not yet' : 'nothing logged'}';
 }
