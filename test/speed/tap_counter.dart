@@ -25,6 +25,13 @@ class TapCounter {
     await tester.tap(finder);
   }
 
+  /// One counted tap at a point of the screen, for a target that is only
+  /// partly in view and so has no centre to tap.
+  Future<void> tapAt(Offset position) async {
+    count++;
+    await tester.tapAt(position);
+  }
+
   /// One counted keyboard action, for example the done key.
   Future<void> keyboardAction([
     TextInputAction action = TextInputAction.done,

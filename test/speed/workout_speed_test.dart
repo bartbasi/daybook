@@ -19,6 +19,7 @@ import 'dart:io';
 
 import 'package:daybook/data/database.dart';
 import 'package:daybook/data/workout_data.dart';
+import 'package:daybook/screens/home/home_screen.dart';
 import 'package:daybook/screens/workouts/workout_screen.dart';
 import 'package:daybook/util/units.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
@@ -403,7 +404,12 @@ void main() {
     await h.openApp(tester);
     await runPastWorkoutFlow(tester, seed);
     expect(await h.workoutRows(tester), isEmpty);
+    expect(
+      await h.real(tester, () => h.db.select(h.db.routines).get()),
+      isEmpty,
+    );
     expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(HomeScreen), findsOneWidget);
   });
 
   // The emulator is a small phone, and a phone shows a keyboard while a field

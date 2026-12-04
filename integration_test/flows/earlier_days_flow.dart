@@ -8,22 +8,27 @@
 // (the whole app, an in-memory database) and by integration_test/flows_test.dart
 // (a real build, the real database file).
 //
-// The earlier days must be in the database before the app opens, because the
-// app reads them when it starts. [seedEarlierDays] writes them through the
-// app's own data layer, with dates counted back from the clock it is given.
-// On a device, [seedEarlierDaysOnDevice] opens the app's real database file
+// The earlier days are written before the app opens so that the app starts on
+// a database that already holds them, as it does for a person with history.
+// [seedEarlierDays] writes them through the app's own data layer, with dates
+// counted back from the clock it is given. On a device,
+// [seedEarlierDaysOnDevice] opens the app's real database file
 // (AppDatabase.open, the same call app.main() makes, so the same path), seeds
-// it, and closes it completely before the app is started.
+// it, and closes it completely before the app is started. [removeEarlierDays]
+// takes everything the seeding wrote out again, and can be called twice.
 //
-// If the run crosses midnight, or moves into the next meal slot, between the
-// seeding and a flow, the flow stops at once with a plain message: its
-// "yesterday" would no longer be the seeded day. It never passes on other data.
+// At the start of each flow, a check compares the app's clock with the seeded
+// day (and the food flow also with the seeded meal slot). If the run crossed
+// midnight, or moved into the next meal slot, since the seeding, the flow stops
+// at once with a plain message. A crossing in the middle of a flow shows as an
+// ordinary wait that gave up. It never passes on other data.
 //
 // Every counted tap goes through the TapCounter and is a tapInView, so no
 // scroll is hidden in a count. Each flow reads only its own rows and deletes
-// what it seeded and what it created. Until the workout flow has run, the two
-// seeded workouts sit above any workout another flow finishes under "Start
-// again", so flows_test.dart runs it before runWorkoutFlow.
+// what it seeded and what it created. Until runPastWorkoutFlow has run and
+// deleted the seeds, the seeded workouts sit first under "Start again", so the
+// row of the workout that runWorkoutFlow finishes would be third and may be
+// below the fold. flows_test.dart therefore runs runPastWorkoutFlow first.
 
 import 'package:daybook/app.dart';
 import 'package:daybook/app_scope.dart';
@@ -46,7 +51,7 @@ import 'flow_helpers.dart';
 import 'food_flow.dart';
 import 'weight_flow.dart' show appDatabase;
 
-const _savedMealName = 'Flow test meal';
+const savedMealName = 'Flow test meal';
 const _routineName = 'Flow seed routine';
 
 // Two exercises that are in assets/exercises/wger_exercises.json.
@@ -123,7 +128,7 @@ Future<EarlierDays> seedEarlierDays(AppDatabase db, Now now) async {
     lines: [_eggs, _coffee],
   );
   final saved = (await db.createSavedMeal(
-    name: _savedMealName,
+    name: savedMealName,
     items: [_eggs, _coffee],
     now: now,
   )).saved!.meal;
@@ -198,6 +203,38 @@ Future<EarlierDays> seedEarlierDaysOnDevice() async {
   }
 }
 
+/// Deletes every row [seedEarlierDays] wrote, by its id: the workouts (their
+/// sets go with them), the routine, yesterday's meal and the saved meal. Safe
+/// when some or all of the rows are gone already, and so safe to call after a
+/// flow failed halfway, and to call twice. [settle] runs after each delete:
+/// the screens reload after a write, and a second write started before that
+/// waits for them.
+Future<void> removeEarlierDays(
+  AppDatabase db,
+  EarlierDays seed, {
+  Future<void> Function()? settle,
+}) async {
+  final steps = <Future<int> Function()>[
+    () =>
+        (db.delete(db.workouts)..where(
+              (w) =>
+                  w.id.isIn([seed.yesterdayWorkoutId, seed.lastWeekWorkoutId]),
+            ))
+            .go(),
+    () => (db.delete(
+      db.routines,
+    )..where((r) => r.id.equals(seed.routineId))).go(),
+    () => (db.delete(db.meals)..where((m) => m.id.equals(seed.mealId))).go(),
+    () => (db.delete(
+      db.savedMeals,
+    )..where((s) => s.id.equals(seed.savedMealId))).go(),
+  ];
+  for (final step in steps) {
+    await step();
+    if (settle != null) await settle();
+  }
+}
+
 Now _appNow(WidgetTester tester) => tester
     .element(find.byType(HomeShell, skipOffstage: false))
     .getInheritedWidgetOfExactType<AppScope>()!
@@ -213,11 +250,13 @@ void _expectSameDay(Now appNow, EarlierDays seed) {
   }
 }
 
-/// Speed target 2 with earlier-day data: from Home, "Same as yesterday" and
-/// then (after yesterday's meal is deleted, see below) the saved meal chip, each 2 counted taps (+ Food, the chip), each
-/// checked against what is stored, each undone. The chips must be in view
-/// without a swipe. Deletes the meals it made and what the seeding wrote for
-/// food, and ends on Home.
+/// Speed target 2 with earlier-day data, from Home, in two parts, each 2
+/// counted taps (+ Food, then the chip). First the "Same as yesterday" chip.
+/// Then yesterday's meal is deleted, because with its chip in the row the saved
+/// meal chip is second and may reach past the screen edge, and the saved meal
+/// chip is tried. Each meal is checked against what is stored and undone, and
+/// each chip must be in view without a swipe. Deletes the meals it made and
+/// what the seeding wrote for food, and ends on Home.
 Future<void> runEarlierDaysFoodFlow(
   WidgetTester tester,
   EarlierDays seed,
@@ -235,9 +274,8 @@ Future<void> runEarlierDaysFoodFlow(
         'seeded, so yesterday\'s meal is not in this one. Run it again.',
       );
     }
-    final yesterday = (await storedMeals(
-      tester,
-    )).singleWhere((m) => m.meal.id == seed.mealId);
+    final yesterday = (await storedMeals(tester))
+        .singleWhere((m) => m.meal.id == seed.mealId);
 
     var taps = TapCounter(tester);
     final same = await logWithChip(
@@ -251,13 +289,20 @@ Future<void> runEarlierDaysFoodFlow(
     expect(same.meal.localDate, seed.today);
     expect(same.meal.slotId, seed.slotId);
     expect(same.meal.savedMealId, isNull);
+    // A copy of yesterday's meal, entry by entry.
     expect(same.entries, hasLength(yesterday.entries.length));
+    for (var i = 0; i < same.entries.length; i++) {
+      expect(same.entries[i].entry.foodRef, yesterday.entries[i].entry.foodRef);
+      expect(
+        same.entries[i].entry.quantity,
+        yesterday.entries[i].entry.quantity,
+      );
+    }
     expect(same.totals, yesterday.totals);
     await undoOnHome(tester, TapCounter(tester), same);
     // Yesterday's own meal was not touched.
-    final after = (await storedMeals(
-      tester,
-    )).singleWhere((m) => m.meal.id == seed.mealId);
+    final after = (await storedMeals(tester))
+        .singleWhere((m) => m.meal.id == seed.mealId);
     expect(after.meal, yesterday.meal);
     expect(after.totals, yesterday.totals);
 
@@ -274,14 +319,18 @@ Future<void> runEarlierDaysFoodFlow(
     final usual = await logWithChip(
       tester,
       taps,
-      _savedMealName,
-      what: _savedMealName,
+      savedMealName,
+      what: savedMealName,
     );
     taps.expectCount(2, flow: '+ Food, the saved meal chip');
     expect(usual.meal.localDate, seed.today);
     expect(usual.meal.slotId, seed.slotId);
     expect(usual.meal.savedMealId, seed.savedMealId);
-    expect(usual.entries, hasLength(2));
+    expect(
+      [for (final e in usual.entries) e.entry.foodRef],
+      [_eggs.foodRef, _coffee.foodRef],
+    );
+    expect(usual.totals[Nutrients.energy], closeTo(180, 0.5));
     await undoOnHome(tester, TapCounter(tester), usual);
   } finally {
     await tester.runAsync(() async {
@@ -341,8 +390,9 @@ Future<void> runPastWorkoutFlow(WidgetTester tester, EarlierDays seed) async {
       'the workout screen',
     );
     final workout = (await tester.runAsync(
-      () => (db.select(db.workouts)..where((w) => w.id.equals(newId)))
-          .getSingle(),
+      () => (db.select(
+        db.workouts,
+      )..where((w) => w.id.equals(newId))).getSingle(),
     ))!;
     expect(workout.routineId, seed.routineId);
     expect(workout.endedAtMs, isNull);
@@ -374,7 +424,9 @@ Future<void> runPastWorkoutFlow(WidgetTester tester, EarlierDays seed) async {
       find.widgetWithText(NavigationDestination, S.tabWorkouts),
     );
     tab.expectCount(1, flow: 'Home to the Workouts tab');
-    final yesterdayRow = find.byKey(ValueKey('again-${seed.yesterdayWorkoutId}'));
+    final yesterdayRow = find.byKey(
+      ValueKey('again-${seed.yesterdayWorkoutId}'),
+    );
     final lastWeekRow = find.byKey(ValueKey('again-${seed.lastWeekWorkoutId}'));
     await waitForWidget(tester, yesterdayRow, 'yesterday\'s workout row');
     await waitForWidget(tester, lastWeekRow, 'last week\'s workout row');
@@ -389,11 +441,10 @@ Future<void> runPastWorkoutFlow(WidgetTester tester, EarlierDays seed) async {
       seed.yesterdayWorkoutId,
       'Start yesterday\'s workout',
     );
-    expect([for (final s in y) s.exerciseRef], [
-      _benchRef,
-      _benchRef,
-      _secondRef,
-    ]);
+    expect(
+      [for (final s in y) s.exerciseRef],
+      [_benchRef, _benchRef, _secondRef],
+    );
     expect([for (final s in y) s.weightKg], [80, 80, 100]);
     expect([for (final s in y) s.reps], [5, 5, 3]);
 
@@ -420,9 +471,8 @@ Future<void> runPastWorkoutFlow(WidgetTester tester, EarlierDays seed) async {
     await pumpSome(tester);
     if (find.byType(WorkoutScreen).evaluate().isEmpty &&
         find.byType(NavigationBar).evaluate().isNotEmpty) {
-      await TapCounter(tester).tap(
-        find.widgetWithText(NavigationDestination, S.tabToday),
-      );
+      await TapCounter(tester)
+          .tap(find.widgetWithText(NavigationDestination, S.tabToday));
       await pumpSome(tester);
     }
   }

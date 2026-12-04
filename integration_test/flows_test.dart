@@ -26,9 +26,12 @@
 //
 // The earlier days (a meal yesterday, a saved meal, a routine with workouts
 // yesterday and last week) are written into the database file before
-// app.main(), through the app's own database class, which is then closed. If
-// the run crosses midnight in between, those flows fail with a message that
-// says so.
+// app.main(), through the app's own database class, which is then closed. The
+// two flows that use them check at their start that the run has not crossed
+// midnight (or moved to the next meal slot) since the seeding, and fail with a
+// message that says so. A crossing in the middle of a flow fails as an
+// ordinary wait that gave up. A failure in any flow still removes the seeded
+// rows at the end.
 
 import 'package:daybook/main.dart' as app;
 import 'package:flutter/material.dart';
@@ -37,6 +40,7 @@ import 'package:integration_test/integration_test.dart';
 
 import 'flows/cardio_flow.dart';
 import 'flows/earlier_days_flow.dart';
+import 'flows/flow_helpers.dart' show pumpSome;
 import 'flows/food_flow.dart';
 import 'flows/weight_flow.dart';
 import 'flows/workout_flow.dart';
@@ -56,11 +60,25 @@ void main() {
       tries: 480, // about 60 seconds, as in app_launch_test.dart
     );
 
-    await runPastWorkoutFlow(tester, earlier);
-    await runEarlierDaysFoodFlow(tester, earlier);
-    await runFoodFlow(tester);
-    await runWeightFlow(tester);
-    await runWorkoutFlow(tester);
-    await runCardioFlow(tester);
+    final db = appDatabase(tester);
+    var flowsPassed = false;
+    try {
+      await runPastWorkoutFlow(tester, earlier);
+      await runEarlierDaysFoodFlow(tester, earlier);
+      await runFoodFlow(tester);
+      await runWeightFlow(tester);
+      await runWorkoutFlow(tester);
+      await runCardioFlow(tester);
+      flowsPassed = true;
+    } finally {
+      // Everything the seeding wrote goes, whatever the flows did. If this
+      // fails while a flow failure is already on its way, the flow's failure
+      // is the one that shows.
+      try {
+        await removeEarlierDays(db, earlier, settle: () => pumpSome(tester));
+      } catch (_) {
+        if (flowsPassed) rethrow;
+      }
+    }
   });
 }

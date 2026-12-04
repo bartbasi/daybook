@@ -27,6 +27,7 @@ import 'package:daybook/parser/learned_key.dart';
 import 'package:daybook/parser/parse_worker.dart';
 import 'package:daybook/parser/parser.dart';
 import 'package:daybook/parser/search_index.dart';
+import 'package:daybook/screens/food/food_entry_screen.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -96,8 +97,11 @@ void main() {
     });
   }
 
-  Future<void> openApp(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(400, 800);
+  Future<void> openApp(
+    WidgetTester tester, {
+    Size size = const Size(400, 800),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     addTearDown(tester.view.resetViewInsets);
@@ -296,6 +300,79 @@ void main() {
     expect(await storedMeals(tester), isEmpty);
     expect(await real(tester, () => db.select(db.savedMeals).get()), isEmpty);
   });
+
+  appTest('removeEarlierDays takes out everything the seeding wrote, and a '
+      'second call does nothing and does not throw', (tester) async {
+    final seed = await real(tester, () => seedEarlierDays(db, nowFixed));
+    Future<List<int>> counts() async => [
+      (await real(tester, () => db.select(db.meals).get())).length,
+      (await real(tester, () => db.select(db.mealEntries).get())).length,
+      (await real(tester, () => db.select(db.savedMeals).get())).length,
+      (await real(tester, () => db.select(db.savedMealItems).get())).length,
+      (await real(tester, () => db.select(db.routines).get())).length,
+      (await real(tester, () => db.select(db.routineExercises).get())).length,
+      (await real(tester, () => db.select(db.workouts).get())).length,
+      (await real(tester, () => db.select(db.workoutSets).get())).length,
+    ];
+    expect((await counts()).every((n) => n > 0), isTrue, reason: 'seeded');
+    await real(tester, () => removeEarlierDays(db, seed));
+    expect(await counts(), everyElement(0));
+    await real(tester, () => removeEarlierDays(db, seed));
+    expect(await counts(), everyElement(0));
+  });
+
+  // With both whole-meal chips in the row, the saved meal chip is second and
+  // reaches past the right edge of a narrow phone. A touch in the middle of
+  // the part that shows must still log it, with no swipe.
+  for (final width in [400.0, 344.0]) {
+    appTest('target 2: with Same as yesterday also showing, a touch on the '
+        'visible part of the saved meal chip logs it, at $width dp wide', (
+      tester,
+    ) async {
+      final seed = await real(tester, () => seedEarlierDays(db, nowFixed));
+      await openApp(tester, size: Size(width, 800));
+      final before = await storedMealIds(tester);
+      final taps = TapCounter(tester);
+      await openFoodFromHome(tester, taps);
+      final name = foodChip(savedMealName);
+      await waitFor(
+        tester,
+        () => name.evaluate().isNotEmpty,
+        'the saved meal chip',
+      );
+      final chip = find.ancestor(of: name, matching: find.byType(InkWell));
+      final box = tester.getRect(chip);
+      final shows = Rect.fromLTRB(
+        box.left.clamp(0, width),
+        box.top,
+        box.right.clamp(0, width),
+        box.bottom,
+      );
+      expect(shows.width, greaterThan(48), reason: 'a fingertip fits');
+      // A touch in the middle of the part that shows reaches the chip.
+      final point = shows.center;
+      final hit = tester.hitTestOnBinding(point);
+      expect(
+        hit.path.any((e) => identical(e.target, tester.renderObject(chip))),
+        isTrue,
+        reason: 'the touch at $point reaches the chip',
+      );
+      await taps.tapAt(point);
+      await waitFor(
+        tester,
+        () => find.byType(FoodEntryScreen).evaluate().isEmpty,
+        'the food screen to close',
+      );
+      taps.expectCount(2, flow: '+ Food, a touch on the visible chip');
+      final added = [
+        for (final m in await storedMeals(tester))
+          if (!before.contains(m.meal.id)) m,
+      ];
+      expect(added, hasLength(1));
+      expect(added.single.meal.savedMealId, seed.savedMealId);
+      expect(added.single.meal.localDate, '2026-11-12');
+    });
+  }
 
   appTest('target 1: Undo removes the new meal and no other', (tester) async {
     final y = await logYesterday(tester);
