@@ -2,7 +2,7 @@
 
 **None of this has been run.** The workflow `.github/workflows/ios-testflight.yml` needs your Apple account, which nobody else has, so it has only been read and checked for syntax. The first real run may need a fix or two. If it stops, the log says which step failed; send it to the lead.
 
-One known gap may stop the first upload from being accepted: the app has no privacy manifest yet (see the common errors).
+The app and the widget each carry a privacy manifest (`ios/Runner/PrivacyInfo.xcprivacy` and `ios/WeightWidget/PrivacyInfo.xcprivacy`). Apple may still email about one API; see the common errors.
 
 The Daybook repository is public: anything committed, and every workflow log, can be read by anyone. Never commit these files or paste their contents anywhere.
 
@@ -178,7 +178,7 @@ Every run gets a build number equal to the run's number, so each upload is accep
 | Upload says the bundle id was not found | No app record for it | Create the app in App Store Connect (step 7) |
 | Upload says an agreement must be accepted | The Program License Agreement is waiting | Accept it in App Store Connect, Business |
 | Upload says "bundle version must be higher" | Build number already used | Start a new run with Run workflow (not Re-run, which keeps the same number) |
-| Apple emails ITMS-91053, or the build never leaves Processing | The widget's own code and a library use APIs Apple wants declared in a privacy manifest | Send the email to the lead |
+| Apple emails ITMS-91053, or the build never leaves Processing | Code in the app, the widget or a library uses an API Apple wants declared, and the manifests do not name it | The two manifests exist already. Send the email to the lead; it names the API category (for example NSPrivacyAccessedAPICategoryDiskSpace) and the file it came from. Do not add a reason code that is not true of how the app uses the API |
 | The widget shows only its name on the phone | The App Group is missing from one of the two profiles | See the App Group row above |
 
 Both the app and the widget must be signed with the same certificate and carry the same App Group, or the widget cannot read what the app saves.

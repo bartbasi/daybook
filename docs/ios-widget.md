@@ -9,6 +9,7 @@ The iPhone home-screen widget shows the last weight, when it was logged, the tre
 | `ios/WeightWidget/WeightWidget.swift` | The widget (WidgetKit and SwiftUI). Kind `WeightWidget`, small and medium sizes |
 | `ios/WeightWidget/Info.plist` | The extension's Info.plist. Its version is the app's (`FLUTTER_BUILD_NAME`, `FLUTTER_BUILD_NUMBER`) |
 | `ios/WeightWidget/WeightWidget.entitlements` | App Group `group.io.github.bartbasi.daybook` |
+| `ios/WeightWidget/PrivacyInfo.xcprivacy` | The extension's privacy manifest: reads the App Group's UserDefaults (reason 1C8F.1) |
 | `ios/Runner/Runner.entitlements` | The same App Group for the app |
 | `ios/Runner.xcodeproj/project.pbxproj` | Has the `WeightWidget` app extension target, made by the script below |
 | `tools/ios/add_widget_target.rb` | Adds the target to the Xcode project |

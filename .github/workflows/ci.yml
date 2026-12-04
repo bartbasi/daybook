@@ -111,6 +111,22 @@ jobs:
             exit 1
           fi
 
+      - name: The app and the widget each carry a privacy manifest
+        run: |
+          for f in build/ios/iphoneos/Runner.app/PrivacyInfo.xcprivacy build/ios/iphoneos/Runner.app/PlugIns/WeightWidget.appex/PrivacyInfo.xcprivacy; do
+            if [ ! -f "$f" ]; then
+              echo "::error::$f is missing."
+              exit 1
+            fi
+            plutil -lint "$f"
+            plutil -p "$f"
+          done
+          # For the record: which libraries inside the app bring their own.
+          echo "Every privacy manifest in the built app:"
+          find build/ios/iphoneos/Runner.app -name PrivacyInfo.xcprivacy
+          echo "Frameworks in the built app:"
+          ls build/ios/iphoneos/Runner.app/Frameworks
+
   # The two integration test jobs run on pushes to main and on manual runs
   # only, not on pull requests or other branches.
   android-integration:
