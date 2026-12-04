@@ -23,7 +23,9 @@
 // at once with a plain message. A crossing in the middle of a flow shows as an
 // ordinary wait that gave up. It never passes on other data.
 //
-// Every counted tap goes through the TapCounter and is a tapInView, so no
+// Every counted tap goes through the TapCounter and nothing scrolls before
+// one: the workout taps are tapInView, and the food taps are plain counted
+// taps made after a check that the chip is in view from side to side. So no
 // scroll is hidden in a count. Each flow reads only its own rows and deletes
 // what it seeded and what it created. Until runPastWorkoutFlow has run and
 // deleted the seeds, the seeded workouts sit first under "Start again", so the
@@ -307,10 +309,11 @@ Future<void> runEarlierDaysFoodFlow(
     expect(after.totals, yesterday.totals);
 
     // With yesterday's chip in the row, the saved meal chip is second, and on
-    // a 400 dp phone it reaches past the right edge (276 to 475 dp in the
-    // widget test), which the target's condition ("the chip is in view")
-    // does not allow. So the saved meal is tried on a day with nothing
-    // logged yesterday: the seeded meal is deleted first.
+    // a phone-width screen it reaches past the right edge. This flow keeps the
+    // strict check that the whole chip is in view, so the saved meal is tried
+    // on a day with nothing logged yesterday: the seeded meal is deleted
+    // first. The cut-off chip is covered by the two "visible part" tests in
+    // test/speed/food_speed_test.dart.
     await tester.runAsync(
       () => (db.delete(db.meals)..where((m) => m.id.equals(seed.mealId))).go(),
     );

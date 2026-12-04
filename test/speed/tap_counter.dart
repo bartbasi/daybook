@@ -26,7 +26,8 @@ class TapCounter {
   }
 
   /// One counted tap at a point of the screen, for a target that is only
-  /// partly in view and so has no centre to tap.
+  /// partly in view and so has no centre to tap. The device flows use
+  /// tapInView, which also checks that the target is in view.
   Future<void> tapAt(Offset position) async {
     count++;
     await tester.tapAt(position);

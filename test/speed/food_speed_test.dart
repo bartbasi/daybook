@@ -28,6 +28,7 @@ import 'package:daybook/parser/parse_worker.dart';
 import 'package:daybook/parser/parser.dart';
 import 'package:daybook/parser/search_index.dart';
 import 'package:daybook/screens/food/food_entry_screen.dart';
+import 'package:daybook/strings.dart';
 import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -340,8 +341,13 @@ void main() {
         () => name.evaluate().isNotEmpty,
         'the saved meal chip',
       );
+      // The case this test is about: yesterday's chip is there, and the
+      // saved meal chip runs past the right edge. If either stops being
+      // true, this fails and docs/design/speed-targets.md needs a new look.
+      expect(foodChip(S.chipSameAsYesterday), findsOneWidget);
       final chip = find.ancestor(of: name, matching: find.byType(InkWell));
       final box = tester.getRect(chip);
+      expect(box.right, greaterThan(width));
       final shows = Rect.fromLTRB(
         box.left.clamp(0, width),
         box.top,
