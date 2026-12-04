@@ -56,6 +56,7 @@ Conditions:
 - The meal from the clock is the right one. Otherwise add 1 tap on the meal chip first.
 - The chip is in view. Chips sit in one row that scrolls sideways; "Same as yesterday" is always first, then saved meals in order of how often they are used in this meal. A saved meal further along needs a swipe.
 - "Same as yesterday" appears only when yesterday has food in this meal.
+- As built: each chip carries the meal's name, item count and kcal, so on a phone-width screen (tested at 400 and 344 dp), when "Same as yesterday" is showing, the first saved meal's chip is cut off at the right edge. A touch on the part that shows logs it, so the count stays 2 with no swipe, but the whole name may not be readable. With no "Same as yesterday", the first saved meal is fully in view.
 
 Why it is not dangerous: the chip shows the meal name, item count and kcal before it is tapped; Undo is offered at once; and the logged meal stays on Home, where it can be opened and deleted later.
 

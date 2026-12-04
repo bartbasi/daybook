@@ -2,7 +2,9 @@
 
 Phase 4, the build, is finished apart from what is listed under "Not finished" and the checks that need your phones. The plan is in [phase-4-plan.md](phase-4-plan.md). Phase 5 has not been started: it waits for your approval.
 
-These need a decision from you before anything else:
+On 2026-12-04, with the finished build on the Z Fold 5, you answered "works great, continue". That is recorded as the Android half of the gate, and as leave to finish what is left of Phase 4 without you. It is not read as an answer to the decisions below, and the iPhone half of the gate is still open. Phase 5's fixes wait for your notes in [friction-log.md](friction-log.md).
+
+These still need a decision from you:
 
 - The steps permission for health sync (decision 129).
 - The source rule for one Android library under GPL version 2 (decision 150).
@@ -10,6 +12,8 @@ These need a decision from you before anything else:
 - NOTICE was changed without your asking, to list the wger exercise data (decision 77). Confirm or reword it.
 - 128 exercise descriptions are under CC BY-SA 3.0, which sits badly with App Store copy protection (decision 79). This needs an answer before any iPhone release.
 - The iPhone cannot be installed on yet (see "Not finished"). The signing workflow is written but unproven, and it needs your Apple Developer account steps in docs/ios-testflight.md.
+- The disk space call inside the iPhone app (see "Known gaps"). Recommended: try the first upload as it is. If Apple refuses it, Daybook carries its own copy of device_info_plus (BSD 3-Clause) with those two lines removed, recorded in docs/dependencies.md. Declaring a reason that is not true is not an option.
+- Whether barcode lookups count as "data collected" on the App Store privacy label. A scan sends the barcode number, and with it the phone's network address, straight to Open Food Facts; Play, Inc. receives nothing and no Open Food Facts code is in the app. Apple's wording counts data sent to you or to partners whose code is in your app, which reads as "not collected", and the manifest says so. A wider reading would list it as search history, not linked to the user. Yours to pick before the store listing in Phase 6.
 
 Worth knowing, further down: an import can bring back health records you deleted after the backup was made (decision 134); on a small phone a different cardio activity costs a scroll, and first use is 5 taps (decisions 137 and 138); at 320 by 568 with the largest text the 1-tap routine start needs a scroll (Known gaps); the file picker writes file names to Android's system log when something fails (Known gaps).
 
@@ -199,6 +203,10 @@ Each is the recommended option from the plan's open questions, or a small call m
 154. **A health read caught around an import throws away what it read**, so nothing from before the import is written into the imported data, and the import never waits for the health store.
 155. **Daybook depends directly on the Android half of the file picker**, pinned to the version the file picker already used. It is the only way to reach the call that clears the record of a pick that was interrupted. The two must be updated together.
 156. **Daybook needs Android 8.0 or later** (minSdk 26), because the health package requires it. The plan had allowed for this.
+157. **The iPhone privacy manifests declare only what is true.** The app and the widget each say no tracking and no data collected, and name UserDefaults. The disk space call inside a library is not declared, because none of Apple's allowed reasons fits it (see "Known gaps" and the decisions at the top).
+158. **The privacy manifest lines were put into the Xcode project by hand**, eight lines, where the widget target itself was added by a script on a Mac runner. CI's iOS build proves both files end up inside the built app. docs/ios-widget.md says how to put them back if the target is ever made again.
+159. **The device test writes its earlier days into the database before the app starts**, through the app's own data layer, and removes them at the end even when a flow fails. Nothing in the app was changed for it. It runs only on CI's emulator and simulator.
+160. **No device test is ever run against your phone**, because Flutter's device test commands uninstall the app when they finish. The phone parser benchmark from the plan is dropped for that reason.
 
 ## Open questions from the plan: answered
 
@@ -291,9 +299,10 @@ More behaviors to know about:
 - **A session read from the health store uses the phone's current time zone for its day**, so one logged just after midnight before a clock change, or abroad, can land on the neighbouring day.
 - **The health package writes the kind of data and the time range of each read to Android's system log**, never the values. The file picker writes file names there when something fails.
 - **Memory during a large import is not measured on a phone.** On this computer the background work added about 240 MB for a three-year diary.
-- **An App Store upload may need a privacy manifest line** for a disk-space call inside a package the health plugin uses. A Phase 6 matter.
+- **One call inside the iPhone app has no reason Apple allows, so the privacy manifest does not declare it.** device_info_plus, a library the health plugin needs, reads the phone's free and total disk space when health sync first reads; the health plugin wants only a device id from it and the disk numbers are thrown away. Apple's four allowed reasons for reading disk space are showing it to the user, acting on low space in a way the user sees, an optional bug report, and health research apps. None is true of Daybook. Apple may refuse the first upload over it. See the decision at the top.
+- **Two libraries ship inside the iPhone app as their own frameworks with no privacy manifest and call functions Apple wants a reason for.** CI's build of 2026-12-04 listed what each binary calls: SQLite calls the file information functions and the disk space functions, and the barcode library calls one file information function (by reading its source, in code Daybook never reaches). By Apple's rule the app's manifest cannot cover another framework. A third framework without a manifest, a small helper library, calls none of them. The same listing confirmed the disk space call above inside the app itself. Whether Apple names any of these is not known until the first upload.
 - **Google Play will ask for a health data declaration and a privacy policy address** on the store listing. The screen in the app covers only Health Connect's own link.
-- **Two of the six speed targets are not proven on the emulator and simulator.** Target 2 (a saved meal or "same as yesterday") has no device run at all. Target 4 (start yesterday's or last week's routine) runs on the device only with the workout the flow has just finished. Both would need data from earlier days put in place before the app opens. All six pass under flutter test, here and on CI.
+- **With "Same as yesterday" showing, your first saved meal's chip is cut off at the right edge of the screen.** Each chip carries the meal's name, item count and calories, so two do not fit side by side. A touch on the part that shows still logs the meal, so it stays 2 taps with no swipe, but you may not be able to read the whole name. In the local flutter tests (not on the emulator), whose letters are wider than a phone's, 136 dp of the chip shows at 400 dp wide (about "Flow tes" of "Flow test meal") and 80 dp at the Fold's cover width (about "Flow"). On a real phone more will probably show; that is not measured. It is on the phone list. Shorter chips, or the saved meals first, would be a change to the design and is yours to ask for.
 - **The device tests cannot count screens pushed**; the 3-tap cardio target's "no second screen" is proven in the local tests only.
 - **The License page's list of Android libraries was checked against the app CI built on 2026-12-03.** That build showed Protocol Buffers inside the Health Connect client as well as the widget library, and CameraX's own build file says it includes libyuv; both are on the page now. One library is still not named: javax.inject, because no license file for it is on this computer and the shrunk app shows no trace of it.
 - **One copyright line on the License page is not a word for word copy.** The Android build library's sources carry Oracle lines with different years in different files, and its own sources could not be read here, so the page says "Copyright (c) Oracle and/or its affiliates. All rights reserved." with no years.
@@ -312,10 +321,16 @@ On GitHub's CI, the same day. The work went to a branch first (phase-4-rest) and
 - Commit 7766b5a, one commit earlier (the only change between the two is two entries on the License page): the device tests on an Android emulator and an iPhone simulator passed, running the food, weight, workout and cardio flows with their tap counts. The release app's permissions matched the allowed list exactly: internet, camera, notifications, the five health reads (weight, exercise, distance, calories burned, steps) and the app's own internal receiver permission. GitHub marks the two runs on this commit as failed, because it had no Mac runner free and cancelled their iOS build job before it started.
 - Main, commit 753ea97, which holds all the code: all four jobs passed. That is the tests and Android build, the iOS build, and the device tests on the Android emulator and the iPhone simulator. The commits after it change only documents and add the hand-started TestFlight workflow.
 
+On 2026-12-04, on the branch phase-4-leftovers, before main was moved:
+
+- Commit 6395f60, the first version of the device flows for targets 2 and 4: all four jobs passed, with the six flows running on the Android emulator and the iPhone simulator.
+- Commit 8ae12f2, the same flows after their review (the seeded rows are removed even when a flow fails): all four jobs passed again, on the emulator and the simulator, with 4,142 tests, 6 skipped, the 10 benchmarks and the 92 tool tests. One later commit on the branch changes only comments and two checks in a local test.
+- The iOS build job now fails unless the app and the widget each carry their privacy manifest. It passed, and printed both.
+
 The three areas CLAUDE.md says need tests before they are called done:
 
 - Weight entry: `test/data/weight_data_test.dart`, `test/data/weight_reliability_test.dart`, `test/screens/weight_sheet_test.dart`, `test/screens/weight_tab_test.dart`, `test/speed/weight_speed_test.dart`, and on devices `integration_test/flows/weight_flow.dart`.
-- Food logging: `test/data/food_data_test.dart`, `test/data/food_logging_test.dart`, `test/screens/food_entry_screen_test.dart`, `test/speed/food_speed_test.dart`, everything under `test/parser/`, and on devices `integration_test/flows/food_flow.dart`.
+- Food logging: `test/data/food_data_test.dart`, `test/data/food_logging_test.dart`, `test/screens/food_entry_screen_test.dart`, `test/speed/food_speed_test.dart`, everything under `test/parser/`, and on devices `integration_test/flows/food_flow.dart` and `integration_test/flows/earlier_days_flow.dart`.
 - Export and import: `test/data/export_import_test.dart`, `test/data/export_import_benchmark_test.dart`, `test/screens/settings_screen_test.dart` (a round trip through the screen), `test/platform/backup_files_test.dart`.
 
 This was the first time health sync, the small privacy screen, the file picker and the link opener were built anywhere.
@@ -338,11 +353,11 @@ The CI-built Android app was opened and read: it holds no Google Play services, 
 ## Not finished
 
 - MyFitnessPal import: skipped by Bart's decision in Phase 1.
-- `integration_test/all_targets_test.dart` (plan row 8.4) was not written. The device tests run from `integration_test/flows_test.dart`, one app start with four flows. On the emulator and simulator they prove targets 1, 3, 5 and 6. Target 2 has no device run at all, and target 4 runs only with the workout the flow has just finished. All six pass under flutter test in `test/speed/all_targets_test.dart`, on this computer and in CI's test job.
-- The phone parser benchmark (plan section 7.3) was not written, so parser speed on a phone can only be judged by feel (see the food entry checks).
+- `integration_test/all_targets_test.dart` (plan row 8.4) was not written as its own file, because a second app start in the device tests costs minutes and makes the iPhone simulator run less steady. The device tests run from `integration_test/flows_test.dart`, one app start with six flows, and since 2026-12-04 they cover all six targets. For targets 2 and 4 the test writes a meal dated yesterday, a saved meal, and workouts dated yesterday and last week into the database before the app starts, then counts the taps: "Same as yesterday" and the saved meal are 2 taps each from Home, and Start on yesterday's and on last week's workout is 1 tap each from the Workouts tab. The saved meal is counted on a day with nothing logged yesterday, so its chip is first in the row (see "Known gaps" for the other case). All six also pass under flutter test in `test/speed/all_targets_test.dart`.
+- The phone parser benchmark (plan section 7.3) was not written, and will not be in the form the plan gave. The plan said to run it with `flutter drive` with the phone plugged in. Flutter's device test commands (`flutter drive`, and `flutter test integration_test` on a device) uninstall the app when they finish, which would delete your diary. So parser speed on the phone is judged by feel (see the food entry checks), and no device test is ever run against your phone. Please do not run those commands on it yourself.
 - `test/screens/units_switch_test.dart` from plan row 8.4 was not written as its own file. The units checks it called for are in the Settings screen tests: a workout set row, the cardio screen and the Goals screen each show the other unit after the switch.
 - An install on the iPhone. The approved answer to open question 2 was that signing and TestFlight go into CI at the end of this phase and you do the Apple account steps by hand. The CI half is written as `.github/workflows/ios-testflight.yml`, started by hand, and your half is in `docs/ios-testflight.md`. None of it has been run, because it needs your Apple Developer account, and the first run will probably need a fix or two. Until then there is no way to put Daybook on the iPhone, so the gate's iPhone install cannot happen yet.
-- A privacy manifest for the iPhone app. The widget's own code and at least one library use functions Apple wants declared in one, and Apple may refuse the first upload without it. It needs a change to the Xcode project, which has to be made on a Mac runner.
+- The privacy manifest for the iPhone app is written but not proven against Apple. The app and the widget each carry one (`ios/Runner/PrivacyInfo.xcprivacy`, `ios/WeightWidget/PrivacyInfo.xcprivacy`), added to the Xcode project by hand and reviewed. Both say no tracking and no data collected. The app's declares UserDefaults for its own settings (the notifications library) and for the App Group shared with the widget; the widget's declares the App Group only. Two known holes are under "Known gaps": the disk space call, and two frameworks with no manifest that call such functions (a third calls none). Only an upload shows what Apple says.
 - Everything under "To check on your phones".
 
 ## To check on your phones
@@ -423,7 +438,7 @@ Across the app, on the Z Fold 5:
 - Switch the phone to dark mode and look at each tab, a sheet and the food entry screen.
 - With the keyboard up on the food entry screen and on the weight sheet, Save should be reachable without closing the keyboard. On the weight sheet, the number pad's own Save or Done key should save too.
 - Dictate a meal with the microphone key. Tell me how the punctuation it adds is handled.
-- On Home, is the row of chips ("Same as yesterday", your saved meals) in view without scrolling? The 2-tap target depends on it.
+- Tap + Food on a day when you logged this meal yesterday and have a saved meal: is the row of chips ("Same as yesterday", then your saved meals) in view without scrolling, and how much of the first saved meal's chip can you read beside "Same as yesterday"? Look on the cover screen and on the inner screen. The 2-tap target depends on it.
 - Export to a cloud drive (Google Drive in the save dialog), then import from it.
 
 On the iPhone, once there is a signed build:
