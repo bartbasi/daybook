@@ -34,6 +34,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
+import '../../integration_test/flows/earlier_days_flow.dart';
 import '../../integration_test/flows/food_flow.dart';
 import '../../integration_test/flows/weight_flow.dart' show waitFor;
 import 'tap_counter.dart';
@@ -285,6 +286,15 @@ void main() {
     await openApp(tester);
     await runFoodFlow(tester);
     expect(await storedMeals(tester), isEmpty);
+  });
+
+  appTest('the earlier-day device flow runs here as it runs on a device: a '
+      'meal yesterday and a saved meal, 2 counted taps each', (tester) async {
+    final seed = await real(tester, () => seedEarlierDays(db, nowFixed));
+    await openApp(tester);
+    await runEarlierDaysFoodFlow(tester, seed);
+    expect(await storedMeals(tester), isEmpty);
+    expect(await real(tester, () => db.select(db.savedMeals).get()), isEmpty);
   });
 
   appTest('target 1: Undo removes the new meal and no other', (tester) async {

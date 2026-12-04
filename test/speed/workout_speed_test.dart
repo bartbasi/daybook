@@ -26,6 +26,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../integration_test/flows/earlier_days_flow.dart';
 import '../../integration_test/flows/workout_flow.dart';
 import '../screens/workouts_harness.dart';
 import 'tap_counter.dart';
@@ -392,6 +393,17 @@ void main() {
     await h.openApp(tester);
     await runWorkoutFlow(tester);
     expect(h.permissionCalls, isEmpty);
+  });
+
+  h.appTest('the past workout device flow runs here as it runs on a device: '
+      'the seeded workouts of yesterday and last week, 1 counted tap each', (
+    tester,
+  ) async {
+    final seed = await h.real(tester, () => seedEarlierDays(h.db, h.now));
+    await h.openApp(tester);
+    await runPastWorkoutFlow(tester, seed);
+    expect(await h.workoutRows(tester), isEmpty);
+    expect(find.byType(NavigationBar), findsOneWidget);
   });
 
   // The emulator is a small phone, and a phone shows a keyboard while a field
