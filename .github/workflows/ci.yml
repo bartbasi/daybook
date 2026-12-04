@@ -123,9 +123,17 @@ jobs:
           done
           # For the record: which libraries inside the app bring their own.
           echo "Every privacy manifest in the built app:"
-          find build/ios/iphoneos/Runner.app -name PrivacyInfo.xcprivacy
+          find build/ios/iphoneos/Runner.app -name PrivacyInfo.xcprivacy || true
           echo "Frameworks in the built app:"
-          ls build/ios/iphoneos/Runner.app/Frameworks
+          ls build/ios/iphoneos/Runner.app/Frameworks || true
+          # Which binaries still call the file and disk functions Apple wants a
+          # reason for, after unused code is stripped. This never fails the build.
+          for b in build/ios/iphoneos/Runner.app/Runner build/ios/iphoneos/Runner.app/Frameworks/*.framework/*; do
+            [ -f "$b" ] || continue
+            file "$b" | grep -q Mach-O || continue
+            echo "Looked for in $b:"
+            nm -u "$b" 2>/dev/null | grep -E '_(stat|fstat|lstat|fstatat|statfs|fstatfs|getattrlist|fgetattrlist|getattrlistbulk|mach_absolute_time|NSFileSystemFreeSize|NSFileSystemSize|NSURLVolumeAvailableCapacity.*|NSFileModificationDate|NSFileCreationDate)(\$INODE64)?$' || echo "  none"
+          done
 
   # The two integration test jobs run on pushes to main and on manual runs
   # only, not on pull requests or other branches.

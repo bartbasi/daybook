@@ -2,7 +2,7 @@
 
 **None of this has been run.** The workflow `.github/workflows/ios-testflight.yml` needs your Apple account, which nobody else has, so it has only been read and checked for syntax. The first real run may need a fix or two. If it stops, the log says which step failed; send it to the lead.
 
-The app and the widget each carry a privacy manifest (`ios/Runner/PrivacyInfo.xcprivacy` and `ios/WeightWidget/PrivacyInfo.xcprivacy`). Apple may still email about one API; see the common errors.
+The app and the widget each carry a privacy manifest (`ios/Runner/PrivacyInfo.xcprivacy` and `ios/WeightWidget/PrivacyInfo.xcprivacy`). Apple may still refuse an upload or email about it. The known case is a disk space call inside device_info_plus, a library the health plugin uses: the app throws the number away, and none of Apple's allowed reasons is true of that, so it is not declared. SQLite, the barcode library and one helper library also ship as their own frameworks with no manifest, and Apple may name those too. See the common errors.
 
 The Daybook repository is public: anything committed, and every workflow log, can be read by anyone. Never commit these files or paste their contents anywhere.
 

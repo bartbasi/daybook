@@ -11,7 +11,7 @@ The iPhone home-screen widget shows the last weight, when it was logged, the tre
 | `ios/WeightWidget/WeightWidget.entitlements` | App Group `group.io.github.bartbasi.daybook` |
 | `ios/WeightWidget/PrivacyInfo.xcprivacy` | The extension's privacy manifest: reads the App Group's UserDefaults (reason 1C8F.1) |
 | `ios/Runner/Runner.entitlements` | The same App Group for the app |
-| `ios/Runner.xcodeproj/project.pbxproj` | Has the `WeightWidget` app extension target, made by the script below |
+| `ios/Runner.xcodeproj/project.pbxproj` | Has the `WeightWidget` app extension target, made by the script below. The lines for the two privacy manifests were added afterwards by hand (commit 7b89f24) |
 | `tools/ios/add_widget_target.rb` | Adds the target to the Xcode project |
 | `.github/workflows/ios-widget-target.yml` | Runs the script on a Mac in CI, builds, uploads the changed project |
 
@@ -34,7 +34,7 @@ The second thing to watch on the iPhone: if a real widget tap produces a route e
 
 ## How the target was added (no Mac needed)
 
-The Xcode project cannot be edited by hand safely, so a Ruby script does it with the `xcodeproj` gem on GitHub's macOS runner:
+Adding a whole target to the Xcode project by hand is not safe, so a Ruby script does it with the `xcodeproj` gem on GitHub's macOS runner:
 
 - adds the `WeightWidget` app extension target (bundle id `io.github.bartbasi.daybook.WeightWidget`) with its source, Info.plist and entitlements;
 - gives it Debug, Release and Profile configurations on the same Flutter xcconfig files as the Runner, so its version always equals the app's; the deployment target and Swift version are the Runner's;
@@ -49,7 +49,9 @@ The script stops without changing anything if the target already exists. If it f
 1. Restore `ios/Runner.xcodeproj/project.pbxproj` to a version without the target, for example the one before the commit that added it.
 2. Commit and push that to a branch, then start the "iOS widget target" workflow on that branch from the Actions tab (or `gh workflow run ios-widget-target.yml --ref <branch>`).
 3. When it passes, download the `ios-widget-target` artifact. It holds every file under `ios/` that the script or the build changed, at its path, plus the build log.
-4. Copy those files into the repository, commit, and push. The normal CI iOS build then checks that `Runner.app/PlugIns/WeightWidget.appex` exists.
+4. Copy those files into the repository.
+5. The script does not know about the privacy manifests. Put their eight lines back into `project.pbxproj` as commit 7b89f24 added them: a file reference and a build file for each `PrivacyInfo.xcprivacy`, its place in the Runner and WeightWidget groups, and its place in each target's Resources phase.
+6. Commit and push. The normal CI iOS build then checks that `Runner.app/PlugIns/WeightWidget.appex` exists and that the app and the widget each carry their privacy manifest.
 
 Changing only the Swift code, the Info.plist or the entitlements does not need the script: those files are already in the project.
 
