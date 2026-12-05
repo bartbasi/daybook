@@ -6,6 +6,7 @@ Read BRIEF.md before doing anything. If this file and BRIEF.md disagree, stop an
 
 - Agents use Sonnet 5.5 or Opus 5.5 only. Do not use Fable.
 - Opus 5.5 for the lead/architect and reviewer roles. Sonnet 5.5 is fine for focused implementation and test work.
+- One exception, set by Bart on 2026-12-05: the lead/architect session, which coordinates the agents, may run on Fable. The agents it starts stay on Sonnet 5.5 or Opus 5.5, and reviewers stay on Opus 5.5.
 
 ## Phase gates
 
