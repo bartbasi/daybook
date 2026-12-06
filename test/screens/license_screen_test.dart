@@ -297,6 +297,11 @@ void main() {
     await _open(tester, size: const Size(600, 200000));
     expect(_shown(tester), contains(offer));
     expect(_words(_file('docs/dependencies.md')), contains(offer));
+    // The version in the offer is the one the Android build links.
+    final version = RegExp(r'desugar_jdk_libs:([0-9.]+)"')
+        .firstMatch(_file('android/app/build.gradle.kts'))!
+        .group(1);
+    expect(offer, contains('desugar_jdk_libs (version $version)'));
   });
 
   testWidgets('the heading says which libraries are in which app', (

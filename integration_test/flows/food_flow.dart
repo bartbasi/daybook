@@ -200,17 +200,30 @@ Future<void> _homeShows(
 }
 
 /// Taps Undo on Home (one counted tap) and waits until the meal [logged] is
-/// gone from the database.
+/// gone from the database, and then from Home's list. Without the second
+/// wait, a later meal with the same kcal could be taken as listed while it is
+/// this one's row that is still showing.
 Future<void> undoOnHome(
   WidgetTester tester,
   TapCounter taps,
   StoredMeal logged,
 ) async {
+  final kcal = find.text(S.kcal(logged.totals[Nutrients.energy]));
+  final shown = kcal.evaluate().length;
   await taps.tap(find.text(S.undo));
   await tester.pump();
   final id = logged.meal.id;
   for (var i = 0; i < 200; i++) {
-    if (!(await storedMealIds(tester)).contains(id)) return;
+    if (!(await storedMealIds(tester)).contains(id)) {
+      if (shown > 0) {
+        await waitFor(
+          tester,
+          () => kcal.evaluate().length < shown,
+          'Home to drop the meal that was undone',
+        );
+      }
+      return;
+    }
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 25)),
     );

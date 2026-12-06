@@ -5,7 +5,8 @@
 /// does not know about: native code (through flutter_zxing) and Android
 /// (Gradle) libraries pulled in by plugins. docs/dependencies.md lists where
 /// each comes from. Every notice line below was copied from a real file (see
-/// docs/dependencies.md), not written from memory.
+/// docs/dependencies.md), not written from memory, except
+/// [desugarSourceOffer], which is Play, Inc.'s own.
 class NativeLibrary {
   const NativeLibrary(this.name, this.license, {this.notices = const []});
 
@@ -14,7 +15,8 @@ class NativeLibrary {
   /// The license's name. Its text is one of [nativeLicenseTexts].
   final String license;
 
-  /// The copyright and notice lines the library's own files carry.
+  /// The copyright and notice lines the library's own files carry, and for
+  /// desugar_jdk_libs the written offer of its source.
   final List<String> notices;
 }
 
