@@ -17,6 +17,8 @@ On 2026-12-05 you answered the eight decisions that were listed here:
 
 Later on 2026-12-05 you approved Phase 4 and said the iPhone is paused for now: the Android version is to be finished first. So the approval stands with the iPhone half of the gate put off, not met. You also approved the written offer for decision 150 as drafted, with its three year promise and bartbasi@gmail.com (the Feedback address in NOTICE) as the address to write to. It is on the License page under desugar_jdk_libs and in docs/dependencies.md, and a test keeps the two word for word the same. And you said Phase 5 has started: you are using the Android build and keeping the friction log.
 
+On 2026-12-06 you confirmed the reading: the Android release comes first. That changes Phase 6, which had both stores going live close together, and PHASES.md now carries a dated line saying so. Nothing in the app is changed in Phase 5 until you hand over the friction log.
+
 The iPhone part is paused by your word: the Apple account steps, the first TestFlight upload, and the iPhone checks under "To check on your phones". Still open on the Android side are the Z Fold 5 checks in that same list and the "Known gaps to decide later", which can be looked at during the Phase 5 weeks.
 
 Worth knowing, further down: an import can bring back health records you deleted after the backup was made (decision 134); on a small phone a different cardio activity costs a scroll, and first use is 5 taps (decisions 137 and 138); at 320 by 568 with the largest text the 1-tap routine start needs a scroll (Known gaps); the file picker writes file names to Android's system log when something fails (Known gaps).

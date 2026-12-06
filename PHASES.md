@@ -96,6 +96,8 @@ Each phase ends at a gate. Paste the kickoff prompt into Claude Code to start th
 
 **Goal:** Live on Google Play and the App Store, close together.
 
+**Changed by Bart on 2026-12-06:** the Android release comes first. The iPhone is paused, and its release follows when he says so.
+
 **Kickoff prompt:**
 
 > Read BRIEF.md and CLAUDE.md. This is Phase 6. Prepare both store releases:
