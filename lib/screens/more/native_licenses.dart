@@ -32,6 +32,19 @@ const gplClasspath =
 const gplJsr310 = '$gplClasspath and, for its java.time code, the $bsd3Jsr310';
 const jakartaNotice = 'Notices for Jakarta Inject';
 
+/// The written offer GPL version 2 asks for with desugar_jdk_libs. Unlike the
+/// notice lines below it is not copied from a file: it is a promise from
+/// Play, Inc., in the words Bart approved on 2026-12-05, and it changes only
+/// when he says so. docs/dependencies.md carries the same words.
+const desugarSourceOffer =
+    "Daybook's Android app includes desugar_jdk_libs (version 2.1.4), which is "
+    'under the GNU General Public License version 2 with the Classpath '
+    'Exception. For three years after each release of Daybook, Play, Inc. will '
+    'give anyone who asks a complete machine-readable copy of the source code '
+    'for the version of that library in that release, for no more than the '
+    'cost of sending it. Write to bartbasi@gmail.com. The same source is at '
+    'https://github.com/google/desugar_jdk_libs.';
+
 const nativeLibraries = <NativeLibrary>[
   NativeLibrary(
     'zxing-cpp (barcode reading, through flutter_zxing)',
@@ -135,6 +148,7 @@ const nativeLibraries = <NativeLibrary>[
       'Copyright (c) 2007-2012, Stephen Colebourne & Michael Nascimento '
           'Santos',
       'Source: https://github.com/google/desugar_jdk_libs (version 2.1.4)',
+      desugarSourceOffer,
     ],
   ),
 ];

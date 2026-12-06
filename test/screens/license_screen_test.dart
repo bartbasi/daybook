@@ -279,6 +279,26 @@ void main() {
     }
   });
 
+  testWidgets('the written offer for the GPL version 2 library is shown word '
+      'for word, and docs/dependencies.md carries the same words', (
+    tester,
+  ) async {
+    // Decision 150. The wording Bart approved on 2026-12-05. It is a promise
+    // from Play, Inc., so it changes only when he says so.
+    const offer =
+        "Daybook's Android app includes desugar_jdk_libs (version 2.1.4), "
+        'which is under the GNU General Public License version 2 with the '
+        'Classpath Exception. For three years after each release of Daybook, '
+        'Play, Inc. will give anyone who asks a complete machine-readable '
+        'copy of the source code for the version of that library in that '
+        'release, for no more than the cost of sending it. Write to '
+        'bartbasi@gmail.com. The same source is at '
+        'https://github.com/google/desugar_jdk_libs.';
+    await _open(tester, size: const Size(600, 200000));
+    expect(_shown(tester), contains(offer));
+    expect(_words(_file('docs/dependencies.md')), contains(offer));
+  });
+
   testWidgets('the heading says which libraries are in which app', (
     tester,
   ) async {

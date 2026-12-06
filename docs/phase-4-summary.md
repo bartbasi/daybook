@@ -7,7 +7,7 @@ On 2026-12-04, with the finished build on the Z Fold 5, you answered "works grea
 On 2026-12-05 you answered the eight decisions that were listed here:
 
 - The steps permission for health sync (decision 129): keep it.
-- The source rule for one Android library under GPL version 2 (decision 150): a written offer from Play, Inc., good for three years, on the License page and in the repo. Its wording is not in the app yet (see below).
+- The source rule for one Android library under GPL version 2 (decision 150): a written offer from Play, Inc., good for three years, on the License page and in the repo (see below).
 - The model rule in CLAUDE.md (its own section below): the session that leads may run on Fable. CLAUDE.md now says so.
 - The wger paragraph in NOTICE (decision 77): confirmed as written.
 - The 128 exercise descriptions under CC BY-SA 3.0 (decision 79): accepted for the iPhone build.
@@ -15,10 +15,9 @@ On 2026-12-05 you answered the eight decisions that were listed here:
 - Barcode lookups on the App Store privacy label: "Data not collected". A scan sends the barcode number, and with it the phone's network address, straight to Open Food Facts; Play, Inc. receives nothing and no Open Food Facts code is in the app. Apple's wording counts data sent to you or to partners whose code is in your app. The manifest already says the same, and the scan screen tells the user the number is looked up on Open Food Facts.
 - The Apple Developer account steps in docs/ios-testflight.md: later. You use the Android build for the Phase 5 weeks first. Until then the iPhone cannot be installed on (see "Not finished") and the iPhone half of the gate stays open.
 
-These still need you:
+Later on 2026-12-05 you approved Phase 4 and said the iPhone is paused for now: the Android version is to be finished first. You also approved the written offer for decision 150 as drafted, with its three year promise and bartbasi@gmail.com (the Feedback address in NOTICE) as the address to write to. It is on the License page under desugar_jdk_libs and in docs/dependencies.md, and a test keeps the two word for word the same. And you said Phase 5 has started: you are using the Android build and keeping the friction log.
 
-- The wording of the written offer for decision 150. It is a promise from Play, Inc., so a draft was put to you in the session on 2026-12-05, and nothing goes into the app or the repo until you approve it or give your own wording.
-- The Apple account steps, when you are ready.
+What is left open is the iPhone, all of it paused by your word: the Apple account steps, the first TestFlight upload, and the iPhone checks under "To check on your phones".
 
 Worth knowing, further down: an import can bring back health records you deleted after the backup was made (decision 134); on a small phone a different cardio activity costs a scroll, and first use is 5 taps (decisions 137 and 138); at 320 by 568 with the largest text the 1-tap routine start needs a scroll (Known gaps); the file picker writes file names to Android's system log when something fails (Known gaps).
 
@@ -201,7 +200,7 @@ Each is the recommended option from the plan's open questions, or a small call m
 147. **Import refuses a file over 256 MB.** A heavy three-year diary is about 63 MB unzipped. Checking and importing that took about 13 seconds each on this computer, in the background with words on screen.
 148. **About opens links by trying and handling a refusal**, so the app did not need the manifest entries the plan listed, and gained no permission.
 149. **The License page is one scrolling page**: NOTICE, the GPL v3 text, every package's license, then the libraries built into the Android app. The frame showed two rows opening sub pages.
-150. **One library needed your decision before any release: desugar_jdk_libs, GPL version 2 with the Classpath Exception.** It may be linked into Daybook, but GPL version 2 says shipped object code must come with its source or a written offer of it. The options are a written offer on the License page and in the repo, or attaching that library's source archive to each GitHub release. The License page shows its copyright notices and where its source is. This extends decision 100. It is not legal advice. On 2026-12-05 you chose the written offer; its wording waits for your approval.
+150. **One library needed your decision before any release: desugar_jdk_libs, GPL version 2 with the Classpath Exception.** It may be linked into Daybook, but GPL version 2 says shipped object code must come with its source or a written offer of it. The options are a written offer on the License page and in the repo, or attaching that library's source archive to each GitHub release. The License page shows its copyright notices and where its source is. This extends decision 100. It is not legal advice. On 2026-12-05 you chose the written offer and approved its wording; it is on the License page and in docs/dependencies.md.
 151. **With the keyboard up, the cardio bar hides its detail line**, so "MET 9.3, 181.8 lb, 30 min" and "Estimate was 383." are not shown until the keyboard goes. "Use estimate" stays. Without this the bar pushed the fields off a small screen at the largest text size.
 152. **The sample day test types a lunch of its own.** The brief gives the breakfast and the run but no lunch, and the frames show Lunch at 776 kcal. The test types "chicken 200g, rice 1 cup, 2% milk, apple", which the real food data makes 776 kcal with the frame's protein and carbs. With it, every number on Home and on the Summary matches the frames, except iron (decision 122).
 153. **Export builds the backup in the background**, as import already did. On a heavy three-year diary the screen used to freeze for about 10 seconds; the longest pause is now under a tenth of a second on this computer. The file is the same, byte for byte.
@@ -333,6 +332,10 @@ On 2026-12-04, on the branch phase-4-leftovers, before main was moved:
 - Commit 6395f60, the first version of the device flows for targets 2 and 4: all four jobs passed, with the six flows running on the Android emulator and the iPhone simulator.
 - Commit 8ae12f2, the same flows after their review (the seeded rows are removed even when a flow fails): all four jobs passed again, on the emulator and the simulator, with 4,142 tests, 6 skipped, the 10 benchmarks and the 92 tool tests. One later commit on the branch changes only comments and two checks in a local test.
 - The iOS build job now fails unless the app and the widget each carry their privacy manifest. It passed, and printed both.
+
+On 2026-12-05:
+
+- Main, commit b3109f4, which changed only documents: the device test on the Android emulator failed once, and the other three jobs passed. The saved meal flow read Home's list of meals in the same moment the "logged" message appeared, and on that run the list was a moment behind. The same code had passed on the emulator three times the day before. The flow now waits for the list, as it already waited for the message. This is a fault in the test's timing, not in the app.
 
 The three areas CLAUDE.md says need tests before they are called done:
 

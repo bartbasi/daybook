@@ -175,7 +175,7 @@ Future<StoredMeal> logWithChip(
   return meal;
 }
 
-/// Waits for Home to say [message], and checks that its list of meals shows
+/// Waits for Home to say [message], and then for its list of meals to show
 /// the meal's kcal.
 Future<void> _homeShows(
   WidgetTester tester,
@@ -188,10 +188,14 @@ Future<void> _homeShows(
     'Home to say "$message"',
   );
   expect(find.byType(HomeScreen), findsOneWidget);
-  expect(
-    find.text(S.kcal(meal.totals[Nutrients.energy])),
-    findsWidgets,
-    reason: 'Home lists the meal with its kcal',
+  // The message comes back with the screen that closed. The list of meals
+  // comes from the database and can be a frame or two behind it on a slow
+  // emulator, so it is waited for, not read at once.
+  final kcal = S.kcal(meal.totals[Nutrients.energy]);
+  await waitFor(
+    tester,
+    () => find.text(kcal).evaluate().isNotEmpty,
+    'Home to list the meal with "$kcal"',
   );
 }
 
